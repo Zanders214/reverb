@@ -1,10 +1,9 @@
 /*
     ReverbVisualModel unit tests.
 
-    The editor's numbers, framework-free: the waterfall's window, its envelope
-    (pinned to DECAY's definition, 60 dB, and to PRE-DELAY), each band's level
-    (pinned to the engine's DAMP and LOW CUT filters), the
-    axis labels, and the LED and meter ballistics.
+    The editor's numbers, framework-free: the waterfall's window, its bands (and
+    how a spectrum's bins are summed into them), its tilt, scale and ballistics,
+    the axis labels, and the LED and meter ballistics.
 */
 
 #include "ReverbVisualModel.h"
@@ -12,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -56,67 +56,57 @@ void testWindow()
 
 }
 
-void testEnvelope()
+void testBands()
 {
-    std::printf ("Envelope:\n");
-    check (std::isinf (M::envelopeDb (0.01f, 0.02f, 2.0f, false)), "silent until PRE-DELAY has passed");
-    check (approx (M::envelopeDb (0.02f, 0.02f, 2.0f, false), 0.0f, 1.0e-6f), "full level the moment it starts");
-    check (approx (M::envelopeDb (1.02f, 0.02f, 2.0f, false), -30.0f, 1.0e-4f), "30 dB down half a DECAY later");
-    check (approx (M::envelopeDb (2.02f, 0.02f, 2.0f, false), -60.0f, 1.0e-4f), "60 dB down a whole DECAY later (RT60)");
-    check (approx (M::envelopeDb (5.0f, 0.0f, 2.0f, true), 0.0f, 0.0f), "FROZEN it never falls");
-}
-
-void testWaterfallGrid()
-{
-    std::printf ("Waterfall grid:\n");
+    std::printf ("Waterfall bands:\n");
     check (approx (M::bandHz (0), 20.0f, 1.0e-3f) && approx (M::bandHz (M::numBands - 1), 20000.0f, 0.5f),
            "the bands run from 20 Hz to 20 kHz");
-    bool rising = true;
+    bool rising = true, between = true;
     for (int k = 1; k < M::numBands; ++k)
-        rising = rising && M::bandHz (k) > M::bandHz (k - 1);
+    {
+        rising  = rising && M::bandHz (k) > M::bandHz (k - 1);
+        between = between && M::bandEdgeHz (k) > M::bandHz (k - 1) && M::bandEdgeHz (k) < M::bandHz (k);
+    }
     check (rising, "each band higher than the last");
+    check (between && M::bandEdgeHz (0) < 20.0f && M::bandEdgeHz (M::numBands) > 20000.0f,
+           "and each edge lies between two centres, so the bands cover 20 Hz to 20 kHz");
     check (approx (M::bandHz (-3), 20.0f, 1.0e-3f) && approx (M::bandHz (99), M::bandHz (M::numBands - 1), 0.0f),
            "a band out of range is clamped");
 
-    bool quarters = true;
-    for (int k = 0; k <= 4; ++k)
-        quarters = quarters && approx (M::rowSeconds (k * (M::numRows - 1) / 4, 4.0f), (float) k, 1.0e-5f);
-    check (approx (M::rowSeconds (0, 4.0f), 0.0f, 0.0f) && quarters,
-           "the first row is now, and the axis's quarters fall on rows");
+    check (approx (M::tiltDb (1000.0f), 0.0f, 1.0e-5f) && approx (M::tiltDb (2000.0f), 3.0f, 1.0e-4f)
+             && approx (M::tiltDb (250.0f), -6.0f, 1.0e-4f),
+           "the tilt is 3 dB an octave about 1 kHz");
+
+    // A spectrum of 1025 bins, 23.4 Hz apart (48 kHz, 2048 points), every bin at 1.
+    std::vector<float> flat (1025, 1.0f);
+    const double binHz = 48000.0 / 2048.0;
+    const int top = M::numBands - 1;
+    const float wide = M::bandPower (flat.data(), (int) flat.size(), binHz, top);
+    const auto expected = (float) (std::floor (M::bandEdgeHz (top + 1) / binHz) - std::ceil (M::bandEdgeHz (top) / binHz) + 1.0);
+    check (approx (wide, expected, 0.0f), "a wide band sums the bins inside it");
+    check (approx (M::bandPower (flat.data(), (int) flat.size(), binHz, 0), 1.0f, 1.0e-6f),
+           "a band narrower than a bin reads the power at its centre");
+
+    std::vector<float> ramp (1025);
+    for (size_t i = 0; i < ramp.size(); ++i)
+        ramp[i] = (float) i;
+    const float centre = M::bandHz (3);
+    check (approx (M::bandPower (ramp.data(), (int) ramp.size(), binHz, 3), (float) (centre / binHz), 1.0e-3f),
+           "read between the two bins round it");
 }
 
-void testWaterfallLevels()
+void testBallistics()
 {
     std::printf ("Waterfall levels:\n");
-    constexpr double rate = 48000.0;
-    check (M::dampLossDb (100.0f, 8000.0f, rate) < 0.01f, "DAMP leaves the lows alone");
-    check (approx (M::dampLossDb (8000.0f, 8000.0f, rate), 3.0f, 0.6f), "and takes about 3 dB a pass at its own frequency");
-    check (approx (M::lowCutDb (80.0f, 80.0f, rate), -6.0f, 0.6f), "LOW CUT is about 6 dB down at its frequency (two one-poles)");
-    check (M::lowCutDb (10000.0f, 80.0f, rate) > -0.2f && M::lowCutDb (20.0f, 200.0f, rate) < -35.0f,
-           "it leaves the highs within 0.2 dB and takes 40 dB a decade below it");
+    check (approx (M::release (-60.0f, -10.0f, 0.016f), -10.0f, 0.0f), "a louder band shows at once");
+    check (approx (M::release (-10.0f, -70.0f, 0.1f), -22.0f, 1.0e-4f), "a quieter one falls at 120 dB a second");
+    check (approx (M::release (-10.0f, -20.0f, 0.5f), -20.0f, 0.0f), "but no further than it is");
+    check (M::release (-77.0f, -200.0f, 10.0f) >= M::displayFloorDb - 6.0f, "and stops a little under the floor");
 
-    M::Waterfall w;
-    w.space = 1; w.decaySeconds = 2.0f; w.preDelaySeconds = 0.1f; w.dampHz = 20000.0f; w.lowCutHz = 20.0f; w.sampleRate = rate;
-    check (std::isinf (M::waterfallDb (1000.0f, 0.05f, w)), "nothing comes out before PRE-DELAY has passed");
-    check (approx (M::waterfallDb (1000.0f, 0.1f, w), 0.0f, 0.1f), "then the mids start at full level");
-    check (approx (M::waterfallDb (1000.0f, 1.1f, w), -30.0f, 0.5f), "and are 30 dB down half a DECAY later");
-
-    w.dampHz = 2000.0f;
-    check (M::waterfallDb (10000.0f, 0.6f, w) < M::waterfallDb (500.0f, 0.6f, w) - 10.0f, "a low DAMP makes the highs die sooner");
-    auto room = w;
-    room.space = 0;
-    check (M::waterfallDb (10000.0f, 0.6f, room) < M::waterfallDb (10000.0f, 0.6f, w),
-           "and sooner still in a small space, whose short lines meet DAMP more often");
-
-    w.frozen = true;
-    w.lowCutHz = 200.0f;
-    check (approx (M::waterfallDb (5000.0f, 0.2f, w), M::waterfallDb (5000.0f, 3.0f, w), 0.0f)
-             && approx (M::waterfallDb (5000.0f, 3.0f, w), M::lowCutDb (5000.0f, 200.0f, rate), 0.0f),
-           "FROZEN nothing falls; only LOW CUT shapes it");
-
-    check (approx (M::barHeight (0.0f), 1.0f, 0.0f) && approx (M::barHeight (-30.0f), 0.5f, 1.0e-6f)
-             && approx (M::barHeight (-90.0f), 0.0f, 0.0f) && approx (M::barHeight (M::silenceDb), 0.0f, 0.0f),
-           "a bar's height is its level on the -60..0 dB scale, empty when silent");
+    check (approx (M::barHeight (M::displayTopDb), 1.0f, 0.0f) && approx (M::barHeight (M::displayFloorDb), 0.0f, 0.0f)
+             && approx (M::barHeight (-39.0f), 0.5f, 1.0e-6f) && approx (M::barHeight (6.0f), 1.0f, 0.0f)
+             && approx (M::barHeight (-1.0e9f), 0.0f, 0.0f),
+           "a bar's height is its level on the -72..-6 dBFS scale, clamped");
 }
 
 void testAxis()
@@ -154,9 +144,8 @@ int main()
     std::printf ("ReverbVisualModel tests\n=======================\n");
 
     testWindow();
-    testEnvelope();
-    testWaterfallGrid();
-    testWaterfallLevels();
+    testBands();
+    testBallistics();
     testAxis();
     testLeds();
 

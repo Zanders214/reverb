@@ -50,7 +50,7 @@ namespace
 ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processorRef (p),
-      waterfall (p.getState()),
+      waterfall (p.getState(), p.getTailScope()),
       face (p, look, *this)
 {
     // Every child without a look of its own (text fields, menus, tooltips)
@@ -125,7 +125,7 @@ ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
 
     setSize ((int) designWidth, (int) designHeight);
     shown.lastTick = juce::Time::getMillisecondCounterHiRes() * 0.001;
-    startTimerHz (30);
+    startTimerHz (60);   // the waterfall slides smoothly
 }
 
 ReverbAudioProcessorEditor::~ReverbAudioProcessorEditor()
@@ -178,8 +178,7 @@ void ReverbAudioProcessorEditor::timerCallback()
     shown.tail   = M::fall (shown.tail,   meters.tail,   seconds);
     levels.setLevels (shown.input, shown.tail, shown.output);
     waterfall.setSampleRate (processorRef.getSampleRate());
-    waterfall.refresh();
-    waterfall.setTailLevel (shown.tail);
+    waterfall.tick (now);
 
     showSpace();
     face.presets.refresh();

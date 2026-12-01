@@ -361,8 +361,8 @@ void testEditor()
     runSine (p, 0.7f, 40);
     pumpMessages (200);
     check (pixelsChanged (before, render (*editor)) > 50, "the lamps and the waterfall light up with the signal");
-    check (findChild<WaterfallDisplay> (*editor) != nullptr && findChild<WaterfallDisplay> (*editor)->getBrightness() > 0.0f,
-           "the tail lights the waterfall");
+    check (findChild<WaterfallDisplay> (*editor) != nullptr && findChild<WaterfallDisplay> (*editor)->isShowingSound(),
+           "the reverb's sound shows in the waterfall");
 
     // The theme switch is there, and so is the preset window.
     check (findById (*editor, "theme") != nullptr && findChild<PresetButton> (*editor) != nullptr,
@@ -386,26 +386,54 @@ void testLevelStripAndMeter()
     strip.setLevels (0.0f, 0.0f, 0.0f);
     check (pixelsChanged (render (strip), compactDark) > 10, "and as a compact row of lamps");
 
-    WaterfallDisplay waterfall (p.getState());
+    // The waterfall, live: driven by the processor's real callback, with the clock in our hands.
+    ReverbAudioProcessor q;
+    q.prepareToPlay (48000.0, 512);
+    setParam (q, ParamID::mix, 1.0f);
+    setParam (q, ParamID::decay, 0.5f);
+    WaterfallDisplay waterfall (q.getState(), q.getTailScope());
+    waterfall.setSampleRate (48000.0);
     waterfall.setSize ((int) WaterfallDisplay::designWidth, (int) WaterfallDisplay::designHeight);
+    double clock = 0.0;
+    waterfall.tick (clock);
     const auto idle = render (waterfall);
-    waterfall.setTailLevel (0.5f);
-    const auto lit = render (waterfall);
-    check (pixelsChanged (idle, lit) > 50, "the waterfall lights up with the tail");
+    check (! waterfall.isShowingSound(), "silent, the waterfall is empty");
 
-    setParam (p, ParamID::decay, 8.0f);
-    waterfall.refresh();
-    const auto longer = render (waterfall);
-    check (pixelsChanged (lit, longer) > 50, "and redraws when DECAY moves");
+    runSine (q, 0.5f, 10);
+    waterfall.tick (clock += 0.1);
+    const auto first = render (waterfall);
+    check (waterfall.isShowingSound() && pixelsChanged (idle, first) > 50, "it lights up with the reverb's sound");
 
-    setParam (p, ParamID::damp, 1500.0f);
-    waterfall.refresh();
-    const auto darker = render (waterfall);
-    check (pixelsChanged (longer, darker) > 50, "and when DAMP moves");
+    runSine (q, 0.5f, 10);
+    waterfall.tick (clock += 0.1);
+    check (pixelsChanged (first, render (waterfall)) > 50, "and moves as the sound plays: the rows slide back");
 
-    setParam (p, ParamID::freeze, 1.0f);
-    waterfall.refresh();
-    check (pixelsChanged (darker, render (waterfall)) > 50, "and when FREEZE goes on");
+    // The host keeps playing, silence now: the tail dies away and leaves the window.
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> quiet (2, 512);
+    for (int i = 0; i < 20; ++i)
+    {
+        for (int b = 0; b < 10; ++b)
+        {
+            quiet.clear();
+            q.processBlock (quiet, midi);
+        }
+        waterfall.tick (clock += 0.1);
+    }
+    check (! waterfall.isShowingSound(), "when the sound stops, its tail dies away and the waterfall empties");
+
+    // The host stops calling the plug-in at all: it empties by the clock rather than freezing.
+    runSine (q, 0.5f, 10);
+    waterfall.tick (clock += 0.1);
+    const bool lit = waterfall.isShowingSound();
+    for (int i = 0; i < 40; ++i)
+        waterfall.tick (clock += 0.1);
+    check (lit && ! waterfall.isShowingSound(), "and if the host stops playing, it empties rather than freezing");
+
+    const auto unfrozen = render (waterfall);
+    setParam (q, ParamID::freeze, 1.0f);
+    waterfall.tick (clock += 0.1);
+    check (pixelsChanged (unfrozen, render (waterfall)) > 50, "FREEZE shows in its legend");
 }
 
 // ---- Presets -------------------------------------------------------------------
@@ -570,8 +598,24 @@ void writeSnapshots()
     setParam (p, ParamID::mix, 0.5f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
     editor->setSize (1520, 1072);
-    runSine (p, 0.3f, 20);
-    pumpMessages (100);
+
+    // A burst of noise, then a second and a bit of silence through the real
+    // callback, letting the editor's timer take it in as it goes: the tail is
+    // on its way back through the waterfall.
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> block (2, 480);
+    juce::Random random (7);
+    for (int chunk = 0; chunk < 15; ++chunk)
+    {
+        for (int b = 0; b < 10; ++b)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int n = 0; n < block.getNumSamples(); ++n)
+                    block.setSample (ch, n, chunk < 3 ? 0.5f * (random.nextFloat() * 2.0f - 1.0f) : 0.0f);
+            p.processBlock (block, midi);
+        }
+        pumpMessages (40);
+    }
 
     for (const auto mode : { Zanders::ThemeMode::light, Zanders::ThemeMode::dark })
     {
