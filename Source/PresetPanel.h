@@ -229,7 +229,7 @@ public:
     }
 
 private:
-    // Design pixels on the plate (its top left is 0, 0), at the editor's 360 px width.
+    // Design pixels on the plate (its top left is 0, 0), at the face's design width.
     static constexpr float plateW = 270.0f;
     static constexpr float pad    = 14.0f;
     static constexpr float headH  = 18.0f;
@@ -240,7 +240,7 @@ private:
     static constexpr float libraryHeadingY = 38.0f;
     static constexpr float listY  = libraryHeadingY + headH;
 
-    float scale() const noexcept { return (float) getWidth() / 360.0f; }
+    float scale() const noexcept { return (float) getWidth() / Reverb::Face::designWidth; }
 
     // From the top down: the list, PRESET's heading and keys, FILES' heading and keys.
     float listHeight() const noexcept     { return (float) juce::jlimit (4, mostRows, getNumRows()) * rowH + 6.0f; }
@@ -273,7 +273,7 @@ private:
         // Under the preset window, across the face's middle, kept on the face.
         const float faceH = (float) getHeight() / juce::jmax (0.01f, s);
         const float top   = juce::jlimit (6.0f, juce::jmax (6.0f, faceH - plateHeight() - 6.0f), anchorY);
-        return onPlate.translated ((360.0f - plateW) * 0.5f, top) * s;
+        return onPlate.translated ((Reverb::Face::designWidth - plateW) * 0.5f, top) * s;
     }
 
     int rowAt (juce::Point<float> p) const

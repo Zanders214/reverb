@@ -121,17 +121,19 @@ namespace Zanders
                     juce::Justification::centredLeft, false);
     }
 
-    void LookAndFeel::drawKnob (juce::Graphics& g, juce::Point<float> centre, float size, float angle, bool dial)
+    void LookAndFeel::drawKnob (juce::Graphics& g, juce::Point<float> centre, float size, float angle, bool dial, bool small)
     {
         const auto& t = theme();
 
-        // A main knob follows the design (128 px skirt in a 172 px footprint,
-        // the rest for the scale); a small one fills more of its square.
-        const float skirt = dial ? size * 128.0f / 172.0f : size * 0.84f;
+        // A main knob (or a small dial) follows the design (128 px skirt in a
+        // 172 px footprint, the rest for the scale); a plain one fills more of its square.
+        const float skirt = dial || small ? size * 128.0f / 172.0f : size * 0.84f;
         const float cap   = skirt * 92.0f / 128.0f;
 
         if (dial)
             Draw::dialScale (g, centre, size / 172.0f, t, uiScale);
+        else if (small)
+            Draw::smallDialTicks (g, centre, size, t, uiScale);
 
         knobCache.draw (g, centre, skirt, cap, t);
         Draw::knobPointer (g, centre, skirt, cap, angle, t);
@@ -144,7 +146,7 @@ namespace Zanders
         const float size   = juce::jmin (bounds.getWidth(), bounds.getHeight());
         const float amount = juce::jlimit (0.0f, 1.0f, position);
         const bool  dial   = hasDial (slider);
-        drawKnob (g, bounds.getCentre(), size, startAngle + (endAngle - startAngle) * amount, dial);
+        drawKnob (g, bounds.getCentre(), size, startAngle + (endAngle - startAngle) * amount, dial, isSmallDial (slider));
         if (dial && slider.getName().isNotEmpty())
             drawDialReadout (g, bounds.getCentre(), size, slider.getName().toUpperCase(),
                              dialShowsValue (slider) ? slider.getTextFromValue (slider.getValue())

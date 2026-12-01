@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -270,7 +271,7 @@ void testEditor()
     p.prepareToPlay (48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
 
-    check (editor->getWidth() == 360 && editor->getHeight() == 642, "the face is 360 x 642 at 1x");
+    check (editor->getWidth() == 760 && editor->getHeight() == 536, "the face is 760 x 536 at 1x");
     check (editor->isResizable(), "and resizable");
 
     for (const auto mode : { Zanders::ThemeMode::light, Zanders::ThemeMode::dark })
@@ -278,9 +279,9 @@ void testEditor()
         Zanders::ThemeManager::get().setMode (mode);
         const auto name = std::string (mode == Zanders::ThemeMode::light ? "light" : "dark");
         check (hasDetail (render (*editor)), "the " + name + " face renders at 1x");
-        editor->setSize (720, 1284);
+        editor->setSize (1520, 1072);
         check (hasDetail (render (*editor)), "the " + name + " face renders at 2x");
-        editor->setSize (360, 642);
+        editor->setSize (760, 536);
     }
     const auto dark = render (*editor);
     Zanders::ThemeManager::get().setMode (Zanders::ThemeMode::light);
@@ -331,11 +332,22 @@ void testEditor()
         pumpUntil ([&] { return param (p, ParamID::freeze) < 0.5f; });
     }
 
-    // Six faders, and they move their parameters.
-    int faders = 0;
-    for (const auto* id : { ParamID::preDelay, ParamID::width, ParamID::lowCut, ParamID::damp, ParamID::mix, ParamID::output })
-        faders += dynamic_cast<juce::Slider*> (findById (*editor, id)) != nullptr ? 1 : 0;
-    check (faders == 6, "there are six faders");
+    // Seven equal knobs, and they move their parameters.
+    int knobs = 0;
+    std::set<int> sizes;
+    for (const auto* id : { ParamID::decay, ParamID::preDelay, ParamID::lowCut, ParamID::damp, ParamID::width, ParamID::mix, ParamID::output })
+        if (auto* knob = dynamic_cast<juce::Slider*> (findById (*editor, id)))
+        {
+            knobs += knob->getSliderStyle() == juce::Slider::RotaryVerticalDrag ? 1 : 0;
+            sizes.insert (knob->getWidth());
+        }
+    check (knobs == 7 && sizes.size() == 1, "there are seven knobs, all the same size");
+    auto* decay = dynamic_cast<juce::Slider*> (findById (*editor, ParamID::decay));
+    if (decay != nullptr)
+    {
+        decay->setValue (6.0, juce::sendNotificationSync);
+        check (approx (param (p, ParamID::decay), 6.0f, 0.01f), "turning DECAY sets its parameter");
+    }
     auto* damp = dynamic_cast<juce::Slider*> (findById (*editor, ParamID::damp));
     if (damp != nullptr)
     {
@@ -348,7 +360,9 @@ void testEditor()
     setParam (p, ParamID::mix, 1.0f);
     runSine (p, 0.7f, 40);
     pumpMessages (200);
-    check (pixelsChanged (before, render (*editor)) > 50, "the LED strip and the DECAY meter light up with the signal");
+    check (pixelsChanged (before, render (*editor)) > 50, "the lamps and the waterfall light up with the signal");
+    check (findChild<WaterfallDisplay> (*editor) != nullptr && findChild<WaterfallDisplay> (*editor)->getLitRows() > 0,
+           "the tail lights rows of the waterfall");
 
     // The theme switch is there, and so is the preset window.
     check (findById (*editor, "theme") != nullptr && findChild<PresetButton> (*editor) != nullptr,
@@ -366,21 +380,32 @@ void testLevelStripAndMeter()
     strip.setLevels (0.5f, 0.3f, 0.4f);
     check (pixelsChanged (dark, render (strip)) > 20, "the LEDs light with the levels");
 
-    DecayMeter meter (p.getState());
-    meter.setSize (308, 114);
-    const auto idle = render (meter);
-    meter.setTailLevel (0.5f);
-    const auto lit = render (meter);
-    check (pixelsChanged (idle, lit) > 50, "the DECAY meter lights up with the tail");
+    strip.setCompact (true);
+    strip.setSize ((int) std::ceil (LevelStrip::compactWidth (1.0f)), 20);
+    const auto compactDark = render (strip);
+    strip.setLevels (0.0f, 0.0f, 0.0f);
+    check (pixelsChanged (render (strip), compactDark) > 10, "and as a compact row of lamps");
+
+    WaterfallDisplay waterfall (p.getState());
+    waterfall.setSize ((int) WaterfallDisplay::designWidth, (int) WaterfallDisplay::designHeight);
+    const auto idle = render (waterfall);
+    waterfall.setTailLevel (0.5f);
+    const auto lit = render (waterfall);
+    check (pixelsChanged (idle, lit) > 50, "the waterfall lights up with the tail");
 
     setParam (p, ParamID::decay, 8.0f);
-    meter.refresh();
-    const auto longer = render (meter);
-    check (pixelsChanged (lit, longer) > 50, "and redraws the envelope when DECAY moves");
+    waterfall.refresh();
+    const auto longer = render (waterfall);
+    check (pixelsChanged (lit, longer) > 50, "and redraws when DECAY moves");
+
+    setParam (p, ParamID::damp, 1500.0f);
+    waterfall.refresh();
+    const auto darker = render (waterfall);
+    check (pixelsChanged (longer, darker) > 50, "and when DAMP moves");
 
     setParam (p, ParamID::freeze, 1.0f);
-    meter.refresh();
-    check (pixelsChanged (longer, render (meter)) > 50, "and when FREEZE goes on");
+    waterfall.refresh();
+    check (pixelsChanged (darker, render (waterfall)) > 50, "and when FREEZE goes on");
 }
 
 // ---- Presets -------------------------------------------------------------------
@@ -503,6 +528,16 @@ void testPresetWindow()
     auto& panel = window->openPanel();
     check (panel.isVisible() && editor->getIndexOfChildComponent (&panel) >= 0, "the name opens the presets panel over the face");
     check (hasDetail (render (*editor)), "which renders");
+    for (const auto size : { juce::Point (760, 536), juce::Point (1520, 1072) })
+    {
+        editor->setSize (size.x, size.y);
+        panel.setBounds (editor->getLocalBounds());
+        bool onFace = panel.plateBounds().getY() >= 0.0f && panel.plateBounds().getBottom() <= (float) editor->getHeight();
+        for (int k = 0; k <= (int) PresetPanel::Key::folder; ++k)
+            onFace = onFace && editor->getLocalBounds().toFloat().contains (panel.keyBounds ((PresetPanel::Key) k));
+        check (onFace, "the panel and all its keys fit on the face at " + std::to_string (size.x) + " px");
+    }
+    editor->setSize (760, 536);
     window->closePanel();
     check (window->getPanel() == nullptr, "and closes");
 
@@ -534,7 +569,7 @@ void writeSnapshots()
     setParam (p, ParamID::preDelay, 40.0f);
     setParam (p, ParamID::mix, 0.5f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (720, 1284);
+    editor->setSize (1520, 1072);
     runSine (p, 0.3f, 20);
     pumpMessages (100);
 

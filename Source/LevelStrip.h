@@ -15,6 +15,9 @@
     (before MIX) and of the output: green, red and blue, lit from -48 dBFS up.
     Each cell has its LED, its name and a live value.
 
+    Compact (setCompact), it's a row of lamps for a header: each LED and its
+    name only, right-aligned, 14 px apart.
+
     Read-only: the editor feeds it the meters on its timer.
 */
 class LevelStrip : public juce::Component
@@ -23,6 +26,16 @@ public:
     LevelStrip() { setInterceptsMouseClicks (false, false); }
 
     void setUiScale (float s) noexcept { uiScale = juce::jmax (0.1f, s); }
+    void setCompact (bool c)           { compact = c; repaint(); }
+
+    /** The width the compact row needs at face scale `s`. */
+    static float compactWidth (float s)
+    {
+        float w = 0.0f;
+        for (const auto* name : { "IN", "TAIL", "OUT" })
+            w += (9.0f + 5.0f) * s + Zanders::Fonts::width (compactFont (s), name) + 14.0f * s;
+        return w - 14.0f * s;
+    }
 
     /** The input, tail and output peaks (linear). */
     void setLevels (float inputPeak, float tailPeak, float outputPeak)
@@ -58,6 +71,23 @@ public:
         const auto& t = Zanders::theme();
         const float s = uiScale;
         const auto  bounds = getLocalBounds().toFloat();
+
+        if (compact)
+        {
+            const float led = 9.0f * s;
+            float x = bounds.getRight() - compactWidth (s);
+            g.setFont (compactFont (s));
+            for (const auto& cell : cells)
+            {
+                Zanders::Draw::led (g, { x + led * 0.5f, bounds.getCentreY() }, led, cell.colour, M::ledLevel (cell.intensity), t, s);
+                x += led + 5.0f * s;
+                const float w = Zanders::Fonts::width (compactFont (s), cell.name);
+                Zanders::Draw::engravedText (g, cell.name, { x, bounds.getY(), w + 2.0f * s, bounds.getHeight() },
+                                             juce::Justification::centredLeft, t.ink.regular, t, s);
+                x += w + 14.0f * s;
+            }
+            return;
+        }
 
         // An LED strip: engraved lines above and below, and between the cells.
         const auto  n     = (int) cells.size();
@@ -95,6 +125,9 @@ public:
     }
 
 private:
+    static juce::Font compactFont (float s) { return Reverb::Fonts::sans (11.0f * s, true, 0.16f); }   // legend-section
+
+    bool  compact = false;
     float input  = 0.0f;
     float tail   = 0.0f;
     float output = 0.0f;

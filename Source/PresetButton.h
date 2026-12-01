@@ -112,7 +112,7 @@ protected:
     /** Lays out what the prompt shows in `content`, at scale `s`. */
     virtual void layoutContent (float /*s*/) {}
 
-    float scale() const noexcept { return (float) getWidth() / 360.0f; }
+    float scale() const noexcept { return (float) getWidth() / Reverb::Face::designWidth; }
     int   px (float v) const     { return (int) std::round (v * scale()); }
 
     void finish (int result) const
@@ -127,7 +127,7 @@ protected:
 
 private:
     const juce::String   title;
-    const float          contentUnits;   // the content's height, at the editor's 360 px width
+    const float          contentUnits;   // the content's height, in the face's design px
     juce::TextButton     confirmButton;
     juce::TextButton     cancelButton;
     juce::Rectangle<int> panel;
@@ -351,7 +351,7 @@ public:
         panel = std::make_unique<PresetPanel> (presets, std::move (handlers));
         editor->addAndMakeVisible (*panel);
         panel->setBounds (editor->getLocalBounds());
-        const float s = (float) editor->getWidth() / 360.0f;
+        const float s = (float) editor->getWidth() / Reverb::Face::designWidth;
         panel->setAnchor ((float) editor->getLocalArea (this, getLocalBounds()).getBottom() / s + 6.0f);
         panel->focus();
         return *panel;

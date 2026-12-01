@@ -1,9 +1,10 @@
 /*
     ReverbVisualModel unit tests.
 
-    The editor's numbers, framework-free: the DECAY meter's window, its
-    envelope (pinned to DECAY's definition, 60 dB, and to PRE-DELAY), which
-    columns light, the axis labels, and the LED and meter ballistics.
+    The editor's numbers, framework-free: the waterfall's window, its envelope
+    (pinned to DECAY's definition, 60 dB, and to PRE-DELAY), each band's level
+    (pinned to the engine's DAMP and LOW CUT filters), which rows light, the
+    axis labels, and the LED and meter ballistics.
 */
 
 #include "ReverbVisualModel.h"
@@ -48,11 +49,6 @@ void testWindow()
     check (covers, "the window always holds PRE-DELAY and DECAY");
     check (rising, "and never shrinks as DECAY grows");
 
-    check (approx (M::columnSeconds (0, 3.0f), 0.05f, 1.0e-6f) && approx (M::columnSeconds (29, 3.0f), 2.95f, 1.0e-5f),
-           "columns stand for the centres of 30 equal slices");
-    check (approx (M::columnSeconds (-5, 3.0f), M::columnSeconds (0, 3.0f), 0.0f)
-             && approx (M::columnSeconds (99, 3.0f), M::columnSeconds (29, 3.0f), 0.0f),
-           "an index out of range is clamped");
 }
 
 void testEnvelope()
@@ -63,62 +59,96 @@ void testEnvelope()
     check (approx (M::envelopeDb (1.02f, 0.02f, 2.0f, false), -30.0f, 1.0e-4f), "30 dB down half a DECAY later");
     check (approx (M::envelopeDb (2.02f, 0.02f, 2.0f, false), -60.0f, 1.0e-4f), "60 dB down a whole DECAY later (RT60)");
     check (approx (M::envelopeDb (5.0f, 0.0f, 2.0f, true), 0.0f, 0.0f), "FROZEN it never falls");
+}
 
-    // Heights: a falling staircase after the pre-delay's flat floor.
-    const float pre = 0.5f, decay = 1.5f;   // a 2 s window: columns of 1/15 s
-    bool floorFirst = true, falling = true;
-    float previous = 2.0f;
-    for (int i = 0; i < M::numColumns; ++i)
-    {
-        const float h = M::columnHeight (i, pre, decay, false);
-        if (M::columnSeconds (i, 2.0f) < pre)
-            floorFirst = floorFirst && approx (h, 0.06f, 1.0e-6f);
-        else
-        {
-            falling = falling && h <= previous + 1.0e-6f && h >= 0.06f;
-            previous = h;
-        }
-    }
-    check (floorFirst, "the pre-delay's columns sit at the floor");
-    check (falling, "then the columns fall, never below the floor");
-    check (approx (M::columnHeight (8, 0.5f, 1.5f, false), 0.06f + 0.94f * (1.0f + M::envelopeDb (M::columnSeconds (8, 2.0f), 0.5f, 1.5f, false) / 60.0f), 1.0e-5f),
-           "each column's height is its level on the -60..0 dB scale");
+void testWaterfallGrid()
+{
+    std::printf ("Waterfall grid:\n");
+    check (approx (M::bandHz (0), 20.0f, 1.0e-3f) && approx (M::bandHz (M::numBands - 1), 20000.0f, 0.5f),
+           "the bands run from 20 Hz to 20 kHz");
+    bool rising = true;
+    for (int k = 1; k < M::numBands; ++k)
+        rising = rising && M::bandHz (k) > M::bandHz (k - 1);
+    check (rising, "each band higher than the last");
+    check (approx (M::bandHz (-3), 20.0f, 1.0e-3f) && approx (M::bandHz (99), M::bandHz (M::numBands - 1), 0.0f),
+           "a band out of range is clamped");
 
-    bool level = true;
-    for (int i = 0; i < M::numColumns; ++i)
-        level = level && approx (M::columnHeight (i, 0.0f, 2.0f, true), 1.0f, 1.0e-6f);
-    check (level, "FROZEN with no pre-delay, every column is full height");
+    bool quarters = true;
+    for (int k = 0; k <= 4; ++k)
+        quarters = quarters && approx (M::rowSeconds (k * (M::numRows - 1) / 4, 4.0f), (float) k, 1.0e-5f);
+    check (approx (M::rowSeconds (0, 4.0f), 0.0f, 0.0f) && quarters,
+           "the first row is now, and the axis's quarters fall on rows");
+}
+
+void testWaterfallLevels()
+{
+    std::printf ("Waterfall levels:\n");
+    constexpr double rate = 48000.0;
+    check (M::dampLossDb (100.0f, 8000.0f, rate) < 0.01f, "DAMP leaves the lows alone");
+    check (approx (M::dampLossDb (8000.0f, 8000.0f, rate), 3.0f, 0.6f), "and takes about 3 dB a pass at its own frequency");
+    check (approx (M::lowCutDb (80.0f, 80.0f, rate), -6.0f, 0.6f), "LOW CUT is about 6 dB down at its frequency (two one-poles)");
+    check (M::lowCutDb (10000.0f, 80.0f, rate) > -0.2f && M::lowCutDb (20.0f, 200.0f, rate) < -35.0f,
+           "it leaves the highs within 0.2 dB and takes 40 dB a decade below it");
+
+    M::Waterfall w;
+    w.space = 1; w.decaySeconds = 2.0f; w.preDelaySeconds = 0.1f; w.dampHz = 20000.0f; w.lowCutHz = 20.0f; w.sampleRate = rate;
+    check (std::isinf (M::waterfallDb (1000.0f, 0.05f, w)), "nothing comes out before PRE-DELAY has passed");
+    check (approx (M::waterfallDb (1000.0f, 0.1f, w), 0.0f, 0.1f), "then the mids start at full level");
+    check (approx (M::waterfallDb (1000.0f, 1.1f, w), -30.0f, 0.5f), "and are 30 dB down half a DECAY later");
+
+    w.dampHz = 2000.0f;
+    check (M::waterfallDb (10000.0f, 0.6f, w) < M::waterfallDb (500.0f, 0.6f, w) - 10.0f, "a low DAMP makes the highs die sooner");
+    auto room = w;
+    room.space = 0;
+    check (M::waterfallDb (10000.0f, 0.6f, room) < M::waterfallDb (10000.0f, 0.6f, w),
+           "and sooner still in a small space, whose short lines meet DAMP more often");
+
+    w.frozen = true;
+    w.lowCutHz = 200.0f;
+    check (approx (M::waterfallDb (5000.0f, 0.2f, w), M::waterfallDb (5000.0f, 3.0f, w), 0.0f)
+             && approx (M::waterfallDb (5000.0f, 3.0f, w), M::lowCutDb (5000.0f, 200.0f, rate), 0.0f),
+           "FROZEN nothing falls; only LOW CUT shapes it");
+
+    check (approx (M::barHeight (0.0f), 1.0f, 0.0f) && approx (M::barHeight (-30.0f), 0.5f, 1.0e-6f)
+             && approx (M::barHeight (-90.0f), 0.0f, 0.0f) && approx (M::barHeight (M::silenceDb), 0.0f, 0.0f),
+           "a bar's height is its level on the -60..0 dB scale, empty when silent");
 }
 
 void testLighting()
 {
     std::printf ("Lighting:\n");
-    // No pre-delay, 2 s DECAY in a 2 s window: column i sits at -60 (i + 0.5) / 30 dB.
+    // No pre-delay, 2 s DECAY in a 2 s window: row i sits at -60 i / 12 dB.
+    M::Waterfall w;
+    w.preDelaySeconds = 0.0f;
+    w.decaySeconds = 2.0f;
     int litLoud = 0, litQuiet = 0, litNone = 0;
-    bool fromTheRight = true;
+    bool fromTheLatest = true;
     bool seenLit = false;
-    for (int i = 0; i < M::numColumns; ++i)
+    for (int i = 0; i < M::numRows; ++i)
     {
-        const bool loud = M::columnLit (i, -3.0f, 0.0f, 2.0f, false);
+        const bool loud = M::rowLit (i, -3.0f, w);
         litLoud  += loud ? 1 : 0;
-        litQuiet += M::columnLit (i, -40.0f, 0.0f, 2.0f, false) ? 1 : 0;
-        litNone  += M::columnLit (i, -80.0f, 0.0f, 2.0f, false) ? 1 : 0;
-        if (seenLit && ! loud)
-            fromTheRight = false;
+        litQuiet += M::rowLit (i, -40.0f, w) ? 1 : 0;
+        litNone  += M::rowLit (i, -80.0f, w) ? 1 : 0;
+        if (seenLit && ! loud && i < M::numRows - 1)
+            fromTheLatest = false;
         seenLit = seenLit || loud;
     }
     check (litLoud > litQuiet && litQuiet > 0, "a loud tail lights more of the decay than a quiet one");
-    check (litLoud == 29, "a tail at -3 dB lights all but the first column (-1 dB)");
-    check (litQuiet == 10, "a tail at -40 dB lights the last third");
-    check (fromTheRight, "the lit part runs from the right");
+    check (litLoud == 11, "a tail at -3 dB lights every row but the front one (0 dB) and the last (-60 dB)");
+    check (litQuiet == 4, "a tail at -40 dB lights the rows from -40 dB back");
+    check (fromTheLatest, "the lit part runs back from the latest rows");
     check (litNone == 0, "silence lights nothing");
 
+    w.preDelaySeconds = 0.5f;
+    w.decaySeconds = 1.5f;
     bool preDark = true;
-    for (int i = 0; i < M::numColumns; ++i)
-        if (M::columnSeconds (i, 2.0f) < 0.5f)
-            preDark = preDark && ! M::columnLit (i, 0.0f, 0.5f, 1.5f, false);
-    check (preDark, "the pre-delay's columns never light");
+    for (int i = 0; i < M::numRows; ++i)
+        if (M::rowSeconds (i, 2.0f) < 0.5f)
+            preDark = preDark && ! M::rowLit (i, 0.0f, w);
+    check (preDark, "the pre-delay's rows never light");
 }
+
 
 void testAxis()
 {
@@ -156,6 +186,8 @@ int main()
 
     testWindow();
     testEnvelope();
+    testWaterfallGrid();
+    testWaterfallLevels();
     testLighting();
     testAxis();
     testLeds();

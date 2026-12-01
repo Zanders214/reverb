@@ -15,6 +15,8 @@
         setDial() makes it a plug-in's main knob: the engraved 0 to 10 scale,
         and under it the slider's name with its position as a percentage
         (or, after setDialShowsValue(), its value as the slider writes it).
+        setSmallDial() makes it one of a row of equal knobs: the same shape
+        with the scale's ticks only.
       - Linear slider: a fader in a groove.
       - Pop-up menus: a small plate with rounded corners, compact condensed
         items, engraved section headers and dividers, a lit LED by the
@@ -38,6 +40,10 @@ namespace Zanders
         static bool hasDial (const juce::Slider& s)       { return s.getProperties()[dialKey]; }
         static void setDialShowsValue (juce::Slider& s, bool v) { s.getProperties().set (dialValueKey, v); }
         static bool dialShowsValue (const juce::Slider& s)      { return s.getProperties()[dialValueKey]; }
+        /** A small knob: the main knob's shape and its scale's ticks, no numbers and no
+            readout (the editor writes its name and value under it). */
+        static void setSmallDial (juce::Slider& s, bool small)  { s.getProperties().set (smallDialKey, small); }
+        static bool isSmallDial (const juce::Slider& s)         { return s.getProperties()[smallDialKey]; }
 
         static void  setCompactKey (juce::Button& b)          { b.getProperties().set (compactKey, true); }
         static bool  isCompactKey (const juce::Button& b)     { return b.getProperties()[compactKey]; }
@@ -97,7 +103,7 @@ namespace Zanders
         void themeChanged() override { applyTheme(); }
 
         /** Draws a knob of `size` px centred on `centre`, pointing at `angle`. */
-        void drawKnob (juce::Graphics&, juce::Point<float> centre, float size, float angle, bool dial);
+        void drawKnob (juce::Graphics&, juce::Point<float> centre, float size, float angle, bool dial, bool small = false);
         /** A main knob's name and value, side by side in its scale's open gap. */
         void drawDialReadout (juce::Graphics&, juce::Point<float> centre, float size,
                               const juce::String& name, const juce::String& value) const;
@@ -105,6 +111,7 @@ namespace Zanders
         static constexpr const char* lampKey    = "zandersLamp";
         static constexpr const char* dialKey    = "zandersDial";
         static constexpr const char* dialValueKey = "zandersDialValue";
+        static constexpr const char* smallDialKey = "zandersSmallDial";
         static constexpr const char* compactKey = "zandersCompactKey";
 
         float uiScale = 1.0f;

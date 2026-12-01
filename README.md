@@ -180,11 +180,11 @@ Source/
   ParamIDs.h                 the parameter IDs
   ReverbSpaces.h             the four spaces' designs and the controls' maths (pure, no JUCE)
   ReverbEngine.h             host-agnostic DSP core: pre-delay, low cut, the tank, width, mix
-  ReverbVisualModel.h        pure numbers behind the meters (the decay envelope)
+  ReverbVisualModel.h        pure numbers behind the meters (the waterfall: the tail over time and frequency)
   PresetManager.{h,cpp}      presets: the sound as a .reverb file, saved, loaded, exported, imported
-  PluginEditor.{h,cpp}       the faceplate: knob, LED strip, space keys, DECAY meter, faders
-  LevelStrip.h               the IN / TAIL / OUT LED strip
-  DecayMeter.h               the DECAY LED meter
+  PluginEditor.{h,cpp}       the faceplate: lamps, waterfall, space keys, seven knobs
+  LevelStrip.h               the IN / TAIL / OUT lamps
+  WaterfallDisplay.h         the waterfall: the tail as a landscape of LED bars
   PresetButton.h             the preset window (arrows, name) and the save / delete prompts
   PresetPanel.h              the presets panel: the list and its keys
   ReverbTheme.h              what each design-system colour means here, fonts, value formatting
@@ -204,12 +204,16 @@ Tests/
 
 The editor is built from the **Zanders Plugins Designs** design system, natively in
 JUCE (no WebView): a brushed-aluminium faceplate in light mode and black anodised in
-dark mode, with corner screws, engraved legends, the knurled DECAY knob with its
-spun-metal cap (its readout shows the decay time), an LED strip, black push keys with
-lamps, the DECAY LED meter in a recessed window, and faders in grooves. The face is
-authored at 360 x 642 and scales proportionally from 1x to 2x. The meters' numbers
-come from `ReverbVisualModel`, which is unit-tested against DECAY's definition, so the
-picture can't drift from the sound.
+dark mode, with corner screws and engraved legends. Across the top, the preset window,
+the IN / TAIL / OUT lamps and the theme switch. Under them, the waterfall: the tail as a
+landscape of LED bars in a recessed window, frequency left to right and time coming
+towards you, like a loudspeaker's decay plot. It shows what DECAY, DAMP, LOW CUT,
+PRE-DELAY and the space do to the sound, and lights up with the live tail. Then the
+four SPACE keys and FREEZE, and seven equal knurled knobs with spun-metal caps (DECAY,
+PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT). The face is authored at 760 x 536 and
+scales proportionally from 1x to 2x. The waterfall's numbers come from
+`ReverbVisualModel`, which is unit-tested against DECAY's definition and the engine's
+own DAMP and LOW CUT filters, so the picture can't drift from the sound.
 
 `Source/Zanders/` is the design system's shared module (plug-in neutral, shared with
 the other Zanders plug-ins): its tokens, look-and-feel and parts. Its two faces,
