@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796152330539,
+  "lastUpdate": 1796160337838,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -63,6 +63,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.44,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "85a9dd08170add39bc1e9d42d962759e4a58d65b",
+          "message": "Merge pull request #2 from Zanders214/feature/waterfall-cleanup\n\nWaterfall: solid rows on one LED grid, lit as a whole",
+          "timestamp": "2026-12-01T22:15:38+01:00",
+          "tree_id": "47749284c0006ffb549388ae5666b67cb270e1f1",
+          "url": "https://github.com/Zanders214/reverb/commit/85a9dd08170add39bc1e9d42d962759e4a58d65b"
+        },
+        "date": 1796160337181,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 27277.039,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.256,
             "unit": "%"
           }
         ]
