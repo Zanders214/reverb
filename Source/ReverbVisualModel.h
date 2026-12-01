@@ -95,10 +95,10 @@ struct ReverbVisualModel
         than a bin, the power at its centre, read between the two bins round it. */
     static float bandPower (const float* binPower, int numBins, double binHz, int band) noexcept
     {
-        const double lo = bandEdgeHz (band), hi = bandEdgeHz (band + 1);
+        const double lo = bandEdgeHz (band);
+        const double hi = bandEdgeHz (band + 1);
         const int first = std::max (1, (int) std::ceil (lo / binHz));
-        const int last  = std::min (numBins - 1, (int) std::floor (hi / binHz));
-        if (first <= last)
+        if (const int last = std::min (numBins - 1, (int) std::floor (hi / binHz)); first <= last)
         {
             float sum = 0.0f;
             for (int i = first; i <= last; ++i)
@@ -107,7 +107,7 @@ struct ReverbVisualModel
         }
         const double at = std::clamp ((double) bandHz (band) / binHz, 0.0, (double) (numBins - 1));
         const int    i0 = std::min ((int) at, numBins - 2);
-        const float  f  = (float) (at - (double) i0);
+        const auto   f  = (float) (at - (double) i0);
         return binPower[i0] + f * (binPower[i0 + 1] - binPower[i0]);
     }
 

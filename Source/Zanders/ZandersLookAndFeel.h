@@ -30,7 +30,9 @@
 */
 namespace Zanders
 {
-    class LookAndFeel final : public juce::LookAndFeel_V4,
+    // JUCE's look-and-feel overrides plus the design system's shared helpers, as in
+    // every Zanders plug-in: split up, this copy would part from the others'.
+    class LookAndFeel final : public juce::LookAndFeel_V4,   // NOSONAR(cpp:S1448)
                               private ThemeManager::Listener
     {
     public:

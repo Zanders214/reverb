@@ -138,7 +138,10 @@ public:
     }
 
 private:
-    static constexpr float plateX = 104.0f, plateY = 50.0f, plateW = 560.0f, plateH = 110.0f;
+    static constexpr float plateX = 104.0f;
+    static constexpr float plateY = 50.0f;
+    static constexpr float plateW = 560.0f;
+    static constexpr float plateH = 110.0f;
     static constexpr float stiffness = 260.0f;   // the damper's spring...
     static constexpr float damping   = 18.0f;    // ...and how quickly it settles
 
@@ -153,7 +156,7 @@ private:
     struct Layer
     {
         template <typename Paint>
-        void draw (juce::Graphics& g, const juce::Component& c, const Zanders::Theme& t, float s, Paint&& paint)
+        void draw (const juce::Graphics& g, const juce::Component& c, const Zanders::Theme& t, float s, Paint&& paint)
         {
             const float pixels = juce::jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
             if (image.isNull() || image.getWidth() != (int) std::ceil ((float) c.getWidth() * pixels)
@@ -333,7 +336,8 @@ private:
             const auto centre = at (280.0f, 55.0f);
             const float radius = 15.0f * s;
             const auto disc = juce::Rectangle (radius * 2.0f, radius * 2.0f).withCentre (centre);
-            juce::Path outline, grille;
+            juce::Path outline;
+            juce::Path grille;
             outline.addEllipse (disc);
             for (int k = 0; k < 60; ++k)
                 grille.addPieSegment (disc, juce::MathConstants<float>::twoPi * (float) k / 60.0f,
@@ -415,12 +419,17 @@ private:
     const std::atomic<float>* freeze;
     TailAnalyser analyser;
 
-    Layer back, frame;
+    Layer back;
+    Layer frame;
     juce::Image perforation;
     float perforationScale = 0.0f;
 
-    float  input = 0.0f, tail = 0.0f, output = 0.0f;   // LED intensities, 0..1
-    float  cover = 0.0f, coverSpeed = 0.0f, shownCover = -1.0f;
+    float input = 0.0f;   // LED intensities, 0..1
+    float tail = 0.0f;
+    float output = 0.0f;
+    float cover = 0.0f;
+    float coverSpeed = 0.0f;
+    float shownCover = -1.0f;
     double clock = 0.0;
     bool   showingLive = false;
     float  uiScale = 1.0f;

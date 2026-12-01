@@ -65,7 +65,7 @@ juce::ValueTree PresetManager::capture() const
     return preset;
 }
 
-bool PresetManager::apply (const juce::ValueTree& preset)
+bool PresetManager::apply (const juce::ValueTree& preset) const
 {
     if (! preset.hasType (presetTag))
         return false;
