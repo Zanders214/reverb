@@ -92,6 +92,7 @@ private:
         float output = 0.0f;
         double lastTick = 0.0;
         int    space = -1;
+        bool   frozen = false;
     };
     Shown shown;
 

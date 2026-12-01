@@ -183,6 +183,15 @@ void ReverbAudioProcessorEditor::timerCallback()
 
     showSpace();
     face.presets.refresh();
+
+    // DECAY's value and the readout say FROZEN while it's on, and both are
+    // painted here: FREEZE's key (or the host) changing it repaints only the key.
+    const bool frozen = paramValue (processorRef, ParamID::freeze) >= 0.5f;
+    if (frozen != shown.frozen)
+    {
+        shown.frozen = frozen;
+        repaint();
+    }
 }
 
 void ReverbAudioProcessorEditor::paint (juce::Graphics& g)
