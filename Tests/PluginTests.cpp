@@ -680,10 +680,13 @@ void testPanelAndControls()
     window->finishDeleting (0);
     check (p.getPresets().fileFor ("Doomed").existsAsFile(), "and CANCEL keeps the preset");
 
-    // A bare prompt (no content of its own) still draws its plate and keys.
-    PresetPrompt bare ("TITLE", "OK", 0.0f, editor->getLookAndFeel());
-    bare.setSize (820, 518);
-    check (hasDetail (render (bare)), "a prompt with nothing in it still renders");
+    // A bare prompt (no content of its own) still draws its plate and keys. Its keys
+    // use the editor's look, so it goes before the editor does.
+    {
+        PresetPrompt bare ("TITLE", "OK", 0.0f, editor->getLookAndFeel());
+        bare.setSize (820, 518);
+        check (hasDetail (render (bare)), "a prompt with nothing in it still renders");
+    }
 
     // A click on one of DECAY's marks sets it there.
     if (auto* lever = dynamic_cast<DecayLever*> (findById (*editor, ParamID::decay)))
