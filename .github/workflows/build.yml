@@ -1,10 +1,11 @@
 name: Build
 
+# The three-platform build runs once a change lands on dev or main, not on
+# each pull request: SonarCloud, the RealtimeSanitizer gate and the benchmark
+# still check every pull request (and build and test it on Linux).
 on:
   push:
     branches: [dev, main]
-    paths-ignore: ['**.md']   # docs-only changes can't affect the build
-  pull_request:
     paths-ignore: ['**.md']   # docs-only changes can't affect the build
   workflow_dispatch:
 

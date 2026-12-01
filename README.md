@@ -229,12 +229,15 @@ design system asks, so the face looks the same on every computer.
 
 ## CI
 
-GitHub Actions builds on Linux/macOS/Windows, runs the unit tests, and validates the
-VST3 with [`pluginval`](https://github.com/Tracktion/pluginval) at strictness level 5.
+When a change lands on `dev` or `main`, GitHub Actions builds on Linux/macOS/Windows,
+runs the unit tests, and validates the VST3 with
+[`pluginval`](https://github.com/Tracktion/pluginval) at strictness level 5. (It
+doesn't run on each pull request; the checks below do.)
 The macOS and Windows jobs also upload the unsigned AAX as its own artifact
 (`Reverb-AAX-macOS` / `Reverb-AAX-Windows`). Alongside it:
 
-- **SonarCloud** analyses `Source/` with test coverage from the unit tests;
+- **SonarCloud** analyses `Source/` with test coverage from the unit tests, on every
+  pull request and push;
 - **Performance Gates** runs the audio callback under clang's RealtimeSanitizer, so
   any allocation, lock or system call on the audio thread fails the build;
 - **Performance Benchmark** times the audio callback with nanobench and charts it on
