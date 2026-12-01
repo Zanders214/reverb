@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796166123703,
+  "lastUpdate": 1796167338957,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -131,6 +131,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.342,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "29b5053dc36bf35195806bfaaed15934bb67cf21",
+          "message": "Merge pull request #5 from Zanders214/fix/tank-brush-counter\n\nTank: count the plate's brush stripes with an integer",
+          "timestamp": "2026-12-02T00:19:54+01:00",
+          "tree_id": "0a6afd781b0bbc84eb1aeedb4031de6f9ffb1906",
+          "url": "https://github.com/Zanders214/reverb/commit/29b5053dc36bf35195806bfaaed15934bb67cf21"
+        },
+        "date": 1796167338379,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 36338.376,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.341,
             "unit": "%"
           }
         ]
