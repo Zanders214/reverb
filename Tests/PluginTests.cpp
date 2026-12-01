@@ -528,6 +528,16 @@ void testPresetWindow()
     auto& panel = window->openPanel();
     check (panel.isVisible() && editor->getIndexOfChildComponent (&panel) >= 0, "the name opens the presets panel over the face");
     check (hasDetail (render (*editor)), "which renders");
+    for (const auto size : { juce::Point (760, 536), juce::Point (1520, 1072) })
+    {
+        editor->setSize (size.x, size.y);
+        panel.setBounds (editor->getLocalBounds());
+        bool onFace = panel.plateBounds().getY() >= 0.0f && panel.plateBounds().getBottom() <= (float) editor->getHeight();
+        for (int k = 0; k <= (int) PresetPanel::Key::folder; ++k)
+            onFace = onFace && editor->getLocalBounds().toFloat().contains (panel.keyBounds ((PresetPanel::Key) k));
+        check (onFace, "the panel and all its keys fit on the face at " + std::to_string (size.x) + " px");
+    }
+    editor->setSize (760, 536);
     window->closePanel();
     check (window->getPanel() == nullptr, "and closes");
 

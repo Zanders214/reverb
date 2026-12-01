@@ -40,8 +40,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr float designWidth  = 760.0f;
-    static constexpr float designHeight = 536.0f;
+    static constexpr float designWidth  = Reverb::Face::designWidth;
+    static constexpr float designHeight = Reverb::Face::designHeight;
 
 private:
     void timerCallback() override;

@@ -18,6 +18,14 @@
 */
 namespace Reverb
 {
+    /** The faceplate's design size at 1x. The editor and the overlays on it (the
+        presets panel, the prompts) all scale from its width. */
+    namespace Face
+    {
+        inline constexpr float designWidth  = 760.0f;
+        inline constexpr float designHeight = 536.0f;
+    }
+
     namespace Palette
     {
         inline const Zanders::Theme& t() { return Zanders::theme(); }
