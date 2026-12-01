@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796143865850,
+  "lastUpdate": 1796152330539,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -31,6 +31,38 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.258,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Dennis Zanders",
+            "username": "Zanders214",
+            "email": "152227414+Zanders214@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "e9b3f34923b130db943db4178622fe5d8507450b",
+          "message": "Merge pull request #1 from Zanders214/feature/waterfall-face\n\nWaterfall face: the tail as a landscape of LED bars",
+          "timestamp": "2026-12-01T19:03:43Z",
+          "url": "https://github.com/Zanders214/reverb/commit/e9b3f34923b130db943db4178622fe5d8507450b"
+        },
+        "date": 1796152329968,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 46938.199,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.44,
             "unit": "%"
           }
         ]
