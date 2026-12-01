@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796168200625,
+  "lastUpdate": 1796169516272,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -199,6 +199,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.432,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7f77921d2a54f166b5523d3fe9b196edebd2834e",
+          "message": "Merge pull request #8 from Zanders214/ci/build-on-merge-only\n\nCI: build on the three platforms only once a change lands on dev or main",
+          "timestamp": "2026-12-02T00:56:12+01:00",
+          "tree_id": "29cd3839bee7a1c13482a2d600625d7eba80a83b",
+          "url": "https://github.com/Zanders214/reverb/commit/7f77921d2a54f166b5523d3fe9b196edebd2834e"
+        },
+        "date": 1796169515786,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 27775.313,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.26,
             "unit": "%"
           }
         ]
