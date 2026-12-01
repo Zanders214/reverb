@@ -108,9 +108,15 @@ public:
 
 protected:
     /** Draws what the prompt shows into getContentArea(). */
-    virtual void paintContent (juce::Graphics&) {}   // nothing by default: a prompt with no content
+    virtual void paintContent (juce::Graphics&)
+    {
+        // Nothing by default: a prompt with no content.
+    }
     /** Lays out what the prompt shows in getContentArea(), at scale `s`. */
-    virtual void layoutContent (float /*s*/) {}      // nothing by default: a prompt with no content
+    virtual void layoutContent (float /*s*/)
+    {
+        // Nothing by default: a prompt with no content.
+    }
 
     float scale() const noexcept { return (float) getWidth() / Reverb::Face::designWidth; }
     int   px (float v) const     { return (int) std::round (v * scale()); }
@@ -459,7 +465,10 @@ private:
     struct Zone final : public juce::Button
     {
         Zone() : juce::Button ({}) {}
-        void paintButton (juce::Graphics&, bool, bool) override {}   // the window paints its zones
+        void paintButton (juce::Graphics&, bool, bool) override
+        {
+            // Nothing: the window paints its zones.
+        }
         void buttonStateChanged() override
         {
             if (auto* parent = getParentComponent())
