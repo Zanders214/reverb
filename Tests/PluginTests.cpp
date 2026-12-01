@@ -608,6 +608,109 @@ void testPresetWindow()
     editor.reset();
     folder.deleteRecursively();
 }
+// A mouse event at `p` on `c`, as if from the main mouse.
+juce::MouseEvent mouseAt (juce::Component& c, juce::Point<float> p)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), p, {},
+             juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY, &c, &c, now, p, now, 1, false };
+}
+
+// The presets panel by hand (wheel, arrows, hover, Escape), the prompts, a click
+// on DECAY's marks and the menus' items.
+void testPanelAndControls()
+{
+    std::printf ("Panel and controls:\n");
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reverb-panel-tests");
+    folder.deleteRecursively();
+
+    ReverbAudioProcessor p;
+    p.getPresets().setFolder (folder);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* window = findChild<PresetButton> (*editor);
+    if (window == nullptr)
+        return;
+
+    window->step (-1);
+    const auto last = p.getPresets().getCurrentName();
+    check (last.isNotEmpty() && last == p.getPresets().getPresets().getLast().getFileNameWithoutExtension(),
+           "with none in use, the window's back arrow loads the last preset");
+
+    for (int i = 0; i < 12; ++i)   // more than the list shows, so it scrolls
+        p.getPresets().save ("Extra " + juce::String (i));
+    auto& panel = window->openPanel();
+    panel.loadRow (1);
+    const auto firstRow = p.getPresets().getCurrentName();
+    check (panel.keyPressed (juce::KeyPress (juce::KeyPress::downKey)) && p.getPresets().getCurrentName() != firstRow,
+           "the down arrow loads the next row");
+    check (panel.keyPressed (juce::KeyPress (juce::KeyPress::upKey)) && p.getPresets().getCurrentName() == firstRow,
+           "and the up arrow the one before");
+    check (! panel.keyPressed (juce::KeyPress ('x')), "other keys go to the host");
+
+    const auto row = panel.rowBounds (2);
+    panel.mouseMove (mouseAt (panel, row.getCentre()));
+    const auto hot = render (*editor);
+    panel.mouseMove (mouseAt (panel, panel.plateBounds().getTopLeft().translated (2.0f, 2.0f)));
+    check (! row.isEmpty() && pixelsChanged (hot, render (*editor)) > 20, "a row lights under the mouse");
+
+    juce::MouseWheelDetails wheel {};
+    wheel.deltaY = -1.0f;
+    const auto before = panel.rowBounds (1);
+    panel.mouseWheelMove (mouseAt (panel, row.getCentre()), wheel);
+    check (! juce::exactlyEqual (before.getY(), panel.rowBounds (1).getY()) || panel.rowBounds (1).isEmpty(),
+           "the wheel scrolls the list");
+
+    panel.pressKey (PresetPanel::Key::save);
+    check (window->getPrompt() != nullptr, "the panel's SAVE AS asks for a name");
+    window->finishNaming (0);
+
+    check (panel.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)), "Escape closes the panel");
+    check (pumpUntil ([&] { return window->getPanel() == nullptr; }), "and it goes");
+
+    // DELETE's prompt says what it would delete.
+    window->openPanel().loadRow (0);
+    window->closePanel();
+    window->startNaming().field().setText ("Doomed", true);
+    window->finishNaming (1);
+    const auto beforePrompt = render (*editor);
+    window->startDeleting();
+    check (pixelsChanged (beforePrompt, render (*editor)) > 500, "DELETE's prompt shows over the face");
+    window->finishDeleting (0);
+    check (p.getPresets().fileFor ("Doomed").existsAsFile(), "and CANCEL keeps the preset");
+
+    // A bare prompt (no content of its own) still draws its plate and keys.
+    PresetPrompt bare ("TITLE", "OK", 0.0f, editor->getLookAndFeel());
+    bare.setSize (820, 518);
+    check (hasDetail (render (bare)), "a prompt with nothing in it still renders");
+
+    // A click on one of DECAY's marks sets it there.
+    if (auto* lever = dynamic_cast<DecayLever*> (findById (*editor, ParamID::decay)))
+    {
+        const auto at = mouseAt (*lever, { lever->markX (10.0f), (float) lever->getHeight() - 6.0f });
+        lever->mouseDown (at);
+        lever->mouseUp (at);
+        check (approx (param (p, ParamID::decay), 10.0f, 0.01f), "clicking 10 under the lever sets DECAY to 10 s");
+    }
+
+    // The menus' items: lit, dimmed, with a colour of their own and a shortcut.
+    juce::Image image (juce::Image::ARGB, 200, 24, true);
+    juce::Graphics g (image);
+    auto& look = editor->getLookAndFeel();
+    const auto colour = juce::Colours::orange;
+    look.drawPopupMenuItem (g, { 0, 0, 200, 24 }, false, true, true, true, false, "Lit", "Cmd+L", nullptr, nullptr);
+    const auto lit = image.createCopy();
+    image.clear (image.getBounds());
+    look.drawPopupMenuItem (g, { 0, 0, 200, 24 }, false, false, false, false, false, "Dim", "Cmd+D", nullptr, &colour);
+    const juce::Image blank (juce::Image::ARGB, 200, 24, true);
+    check (pixelsChanged (blank, lit) > 50 && pixelsChanged (blank, image) > 2 && pixelsChanged (lit, image) > 50,
+           "menu items draw lit, and dimmed in their own colour with a shortcut");
+
+    editor.reset();
+    folder.deleteRecursively();
+}
+
 // With REVERB_SNAPSHOT_DIR set, writes the face in both themes (playing, at
 // 2x) as PNGs there, to look at the design without opening a host.
 void writeSnapshots()
@@ -669,6 +772,7 @@ int main()
     testPresets();
     testFactoryPresets();
     testPresetWindow();
+    testPanelAndControls();
     writeSnapshots();
 
     std::printf ("\n%s\n", failures == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED");

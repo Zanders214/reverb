@@ -30,7 +30,7 @@ public:
     void setUiScale (float s) noexcept { uiScale = juce::jmax (0.1f, s); }
 
     /** Where mark `seconds` is, across the lever. */
-    float markX (float seconds) const { return (float) getPositionOfValue (seconds); }
+    float markX (float seconds) const { return getPositionOfValue (seconds); }
 
     void paint (juce::Graphics& g) override
     {
