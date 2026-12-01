@@ -20,11 +20,7 @@
     FROZEN, it never falls. The window is the first of a ladder of round lengths
     that holds PRE-DELAY and DECAY, so the axis always reads in round numbers.
 
-    The rows light from the front (the latest) back to where the tail's live
-    level sits on its envelope: as a tail dies away, the lit part retreats
-    along the decay, towards you.
-
-    The LED strip's three lamps follow the design system's rule:
+    The waterfall and the LED strip's three lamps follow the design system's rule:
     brightness = 0.2 + 1.6 x intensity (capped at 1), off at zero.
 */
 struct ReverbVisualModel
@@ -33,7 +29,10 @@ struct ReverbVisualModel
     static constexpr float ledFloorDb  = -48.0f;   // the level LEDs are dark below this
     static constexpr float silenceDb   = -std::numeric_limits<float>::infinity();
 
-    static constexpr std::array<float, 10> windows { 0.4f, 0.8f, 1.2f, 2.0f, 4.0f, 6.0f, 8.0f, 12.0f, 16.0f, 24.0f };
+    // Every length's quarters are round to a tenth of a second, and each is at
+    // most a third longer than the one before, so the tail fills most of the rows.
+    static constexpr std::array<float, 17> windows { 0.4f, 0.8f, 1.2f, 1.6f, 2.0f, 2.4f, 2.8f, 3.2f, 4.0f, 4.8f,
+                                                     6.0f, 8.0f, 10.0f, 12.0f, 16.0f, 20.0f, 24.0f };
 
     /** The meter's window, in seconds: the shortest on the ladder that holds the whole tail. */
     static float windowSeconds (float preDelaySeconds, float decaySeconds) noexcept
@@ -153,15 +152,6 @@ struct ReverbVisualModel
     static float barHeight (float db) noexcept
     {
         return std::isfinite (db) ? std::clamp ((db - floorDb) / (0.0f - floorDb), 0.0f, 1.0f) : 0.0f;
-    }
-
-    /** Whether row `i` is lit by a tail now at `tailDb` dBFS: as the tail dies away,
-        the lit rows retreat towards the latest, along DECAY. */
-    static bool rowLit (int row, float tailDb, const Waterfall& w) noexcept
-    {
-        const float window = windowSeconds (w.preDelaySeconds, w.decaySeconds);
-        const float db = envelopeDb (rowSeconds (row, window), w.preDelaySeconds, w.decaySeconds, w.frozen);
-        return tailDb > floorDb && std::isfinite (db) && db > floorDb && db <= tailDb + 1.0e-4f;
     }
 
     /** A level LED's intensity, 0 at -48 dBFS and below to 1 at 0 dBFS. */

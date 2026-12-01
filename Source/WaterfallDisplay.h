@@ -16,14 +16,16 @@
     from the front and a little above, like a loudspeaker's decay plot. Left to
     right is frequency, 20 Hz to 20 kHz; back to front is time after a sound, 0
     (the back row) to the meter's window (the front one), so each later, quieter
-    row stands lower and in front of the one before and none is hidden. Each
-    bar is as tall as that band is then (ReverbVisualModel): the rows stay empty
-    through PRE-DELAY, then fall 60 dB over DECAY, the highs sooner as DAMP takes
-    them, with LOW CUT trimming the lows. FROZEN, every row is the same.
+    row stands lower and in front of the one before. Each row is solid: it hides
+    what's behind it, as in a decay plot, so only each slice's top edge shows
+    above the next. Each bar is as tall as that band is then (ReverbVisualModel):
+    the rows stay empty through PRE-DELAY, then fall 60 dB over DECAY, the highs
+    sooner as DAMP takes them, with LOW CUT trimming the lows. FROZEN, every row
+    is the same.
 
-    A bar is an LED meter: green, amber from -18 dB, red from -6 dB. The rows
-    light from the front back to the tail's live level, so you watch a tail run
-    out towards you; the unlit ones stay faintly visible.
+    A bar is an LED meter: green, amber from -18 dB, red from -6 dB. The whole
+    landscape lights with the live tail, by the design system's LED rule, and
+    goes back to its unlit colours as the tail dies away.
 */
 class WaterfallDisplay : public juce::Component
 {
@@ -54,17 +56,15 @@ public:
         refresh();
     }
 
-    /** The tail's peak (linear), which lights the rows. */
+    /** The tail's peak (linear), which lights the landscape. */
     void setTailLevel (float peak)
     {
-        const float tailDb = ReverbSpaces::gainToDb (peak);
-        int lit = 0;
-        for (int row = 0; row < ReverbVisualModel::numRows; ++row)
-            lit += ReverbVisualModel::rowLit (row, tailDb, shown) ? 1 : 0;
-        tailPeak = peak;
-        if (lit != litRows)
+        using M = ReverbVisualModel;
+        // In 1/32 steps, so a tail fading away doesn't repaint every frame.
+        const float level = std::round (M::ledLevel (M::levelIntensity (ReverbSpaces::gainToDb (peak))) * 32.0f) / 32.0f;
+        if (! juce::exactlyEqual (level, brightness))
         {
-            litRows = lit;
+            brightness = level;
             repaint();
         }
     }
@@ -84,12 +84,11 @@ public:
                     ReverbVisualModel::bandHz (band),
                     ReverbVisualModel::rowSeconds (row, ReverbVisualModel::windowSeconds (now.preDelaySeconds, now.decaySeconds)),
                     now);
-        setTailLevel (tailPeak);
         repaint();
     }
 
-    /** How many rows the tail lights now (for tests). */
-    int getLitRows() const noexcept { return litRows; }
+    /** How brightly the tail lights the landscape now, 0 (unlit) to 1 (for tests). */
+    float getBrightness() const noexcept { return brightness; }
 
     void paint (juce::Graphics& g) override
     {
@@ -128,13 +127,33 @@ public:
         // The rows, back (now) to front (later), so the nearer ones stand in front.
         const float segH = 3.0f * s, segStep = 4.0f * s, barW = barWidth * s, barStep = barPitch * s;
         const int   maxSegments = (int) (rowHeight / 4.0f);
-        const float tailDb = ReverbSpaces::gainToDb (tailPeak);
+        const std::array<juce::Colour, 3> on  { t.meter.low,    t.meter.mid,    t.meter.high };
+        const std::array<juce::Colour, 3> off { t.meter.lowOff, t.meter.midOff, t.meter.highOff };
 
         for (int row = 0; row < M::numRows; ++row)
         {
             const auto  origin = at (rowLeft (row), rowBaseline (row));
-            const bool  lit    = M::rowLit (row, tailDb, shown);
             const float alpha  = 1.0f - 0.05f * (float) depth (row);
+
+            std::array<int, (size_t) M::numBands> counts {};
+            for (int band = 0; band < M::numBands; ++band)
+                counts[(size_t) band] = (int) std::floor (M::barHeight (levels[(size_t) row][(size_t) band]) * (float) maxSegments);
+
+            // The row's body, in the window's own colour: it hides the rows behind
+            // it, so only their top edges show above it.
+            juce::Path body;
+            body.startNewSubPath (origin.x - 1.0f * s, origin.y);
+            for (int band = 0; band < M::numBands; ++band)
+            {
+                const float x   = origin.x + (float) band * barStep;
+                const float top = origin.y - (counts[(size_t) band] > 0 ? (float) counts[(size_t) band] * segStep + 1.0f * s : 0.0f);
+                body.lineTo (band == 0 ? x - 1.0f * s : x - (barStep - barW) * 0.5f, top);
+                body.lineTo (x + barW + (barStep - barW) * 0.5f, top);
+            }
+            body.lineTo (origin.x + rowWidth * s + 1.0f * s, origin.y);
+            body.closeSubPath();
+            g.setColour (t.cut.meterWindow);
+            g.fillPath (body);
 
             g.setColour (juce::Colours::white.withAlpha (0.06f * alpha));
             g.fillRect (juce::Rectangle (origin.x, origin.y, rowWidth * s, juce::jmax (1.0f, s)));
@@ -143,9 +162,9 @@ public:
             juce::RectangleList<float> glows;
             for (int band = 0; band < M::numBands; ++band)
             {
-                const int count = (int) std::floor (M::barHeight (levels[(size_t) row][(size_t) band]) * (float) maxSegments);
+                const int count = counts[(size_t) band];
                 const float x = origin.x + (float) band * barStep;
-                if (lit && count > 0)
+                if (brightness > 0.0f && count > 0)
                     glows.addWithoutMerging ({ x - 1.0f * s, origin.y - (float) count * segStep - 1.0f * s, barW + 2.0f * s, (float) count * segStep + 1.0f * s });
                 for (int k = 0; k < count; ++k)
                 {
@@ -155,19 +174,17 @@ public:
                 }
             }
 
-            const std::array<juce::Colour, 3> on  { t.meter.low,    t.meter.mid,    t.meter.high };
-            const std::array<juce::Colour, 3> off { t.meter.lowOff, t.meter.midOff, t.meter.highOff };
             if (! glows.isEmpty())
             {
                 // A soft halo round each lit bar, in the LEDs' own green.
-                g.setColour (on[0].withAlpha (0.12f * alpha));
+                g.setColour (on[0].withAlpha (0.12f * alpha * brightness));
                 g.fillRectList (glows);
             }
             for (size_t zone = 0; zone < 3; ++zone)
             {
                 if (segments[zone].isEmpty())
                     continue;
-                g.setColour ((lit ? on[zone] : off[zone]).withMultipliedAlpha (alpha));
+                g.setColour (off[zone].interpolatedWith (on[zone], brightness).withMultipliedAlpha (alpha));
                 g.fillRectList (segments[zone]);
             }
         }
@@ -201,15 +218,16 @@ public:
 
 private:
     // Where row `i` sits in the window, in design px: the first moment at the
-    // back, the last at the front. Each step back is 12 px to the right and 13 px
-    // up; the bars, 9 px wide on an 11 px pitch, rise up to 80 px from the baseline.
+    // back, the last at the front. Each step back is one bar to the right and
+    // three LED segments up, so every row's LEDs sit on the same grid; the bars,
+    // 9 px wide on an 11 px pitch, rise up to 80 px from the baseline.
     static constexpr float rowHeight = 80.0f;
     static constexpr float barWidth  = 9.0f;
     static constexpr float barPitch  = 11.0f;
     static constexpr float rowWidth  = barPitch * (float) ReverbVisualModel::numBands - (barPitch - barWidth);
     static int   depth (int row) noexcept       { return ReverbVisualModel::numRows - 1 - row; }
-    static float rowLeft (int row) noexcept     { return 40.0f + 12.0f * (float) depth (row); }
-    static float rowBaseline (int row) noexcept { return designHeight - 18.0f - 13.0f * (float) depth (row); }
+    static float rowLeft (int row) noexcept     { return 40.0f + barPitch * (float) depth (row); }
+    static float rowBaseline (int row) noexcept { return designHeight - 18.0f - 12.0f * (float) depth (row); }
 
     ReverbVisualModel::Waterfall current() const noexcept
     {
@@ -243,8 +261,7 @@ private:
     std::array<std::array<float, (size_t) ReverbVisualModel::numBands>, (size_t) ReverbVisualModel::numRows> levels {};
     bool   levelsReady = false;
     double sampleRate  = 48000.0;
-    float  tailPeak    = 0.0f;
-    int    litRows     = -1;
+    float  brightness  = 0.0f;
     float  uiScale     = 1.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WaterfallDisplay)

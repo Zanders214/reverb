@@ -3,7 +3,7 @@
 
     The editor's numbers, framework-free: the waterfall's window, its envelope
     (pinned to DECAY's definition, 60 dB, and to PRE-DELAY), each band's level
-    (pinned to the engine's DAMP and LOW CUT filters), which rows light, the
+    (pinned to the engine's DAMP and LOW CUT filters), the
     axis labels, and the LED and meter ballistics.
 */
 
@@ -31,7 +31,7 @@ using M = ReverbVisualModel;
 void testWindow()
 {
     std::printf ("Window:\n");
-    check (approx (M::windowSeconds (0.02f, 2.0f), 4.0f, 1.0e-6f), "20 ms + 2 s fits a 4 s window");
+    check (approx (M::windowSeconds (0.02f, 2.0f), 2.4f, 1.0e-6f), "20 ms + 2 s fits a 2.4 s window");
     check (approx (M::windowSeconds (0.0f, 2.0f), 2.0f, 1.0e-6f), "exactly 2 s fits a 2 s window");
     check (approx (M::windowSeconds (0.0f, 0.2f), 0.4f, 1.0e-6f), "the shortest window is 0.4 s");
     check (approx (M::windowSeconds (0.25f, 20.0f), 24.0f, 1.0e-6f), "the longest tail fits 24 s");
@@ -48,6 +48,11 @@ void testWindow()
     }
     check (covers, "the window always holds PRE-DELAY and DECAY");
     check (rising, "and never shrinks as DECAY grows");
+
+    bool snug = true;
+    for (float decay = 1.0f; decay <= 20.0f; decay *= 1.05f)
+        snug = snug && M::windowSeconds (0.02f, decay) <= (0.02f + decay) * 1.34f;
+    check (snug, "and is never more than a third longer than the tail, so the tail fills the rows");
 
 }
 
@@ -114,42 +119,6 @@ void testWaterfallLevels()
            "a bar's height is its level on the -60..0 dB scale, empty when silent");
 }
 
-void testLighting()
-{
-    std::printf ("Lighting:\n");
-    // No pre-delay, 2 s DECAY in a 2 s window: row i sits at -60 i / 12 dB.
-    M::Waterfall w;
-    w.preDelaySeconds = 0.0f;
-    w.decaySeconds = 2.0f;
-    int litLoud = 0, litQuiet = 0, litNone = 0;
-    bool fromTheLatest = true;
-    bool seenLit = false;
-    for (int i = 0; i < M::numRows; ++i)
-    {
-        const bool loud = M::rowLit (i, -3.0f, w);
-        litLoud  += loud ? 1 : 0;
-        litQuiet += M::rowLit (i, -40.0f, w) ? 1 : 0;
-        litNone  += M::rowLit (i, -80.0f, w) ? 1 : 0;
-        if (seenLit && ! loud && i < M::numRows - 1)
-            fromTheLatest = false;
-        seenLit = seenLit || loud;
-    }
-    check (litLoud > litQuiet && litQuiet > 0, "a loud tail lights more of the decay than a quiet one");
-    check (litLoud == 11, "a tail at -3 dB lights every row but the front one (0 dB) and the last (-60 dB)");
-    check (litQuiet == 4, "a tail at -40 dB lights the rows from -40 dB back");
-    check (fromTheLatest, "the lit part runs back from the latest rows");
-    check (litNone == 0, "silence lights nothing");
-
-    w.preDelaySeconds = 0.5f;
-    w.decaySeconds = 1.5f;
-    bool preDark = true;
-    for (int i = 0; i < M::numRows; ++i)
-        if (M::rowSeconds (i, 2.0f) < 0.5f)
-            preDark = preDark && ! M::rowLit (i, 0.0f, w);
-    check (preDark, "the pre-delay's rows never light");
-}
-
-
 void testAxis()
 {
     std::printf ("Axis:\n");
@@ -188,7 +157,6 @@ int main()
     testEnvelope();
     testWaterfallGrid();
     testWaterfallLevels();
-    testLighting();
     testAxis();
     testLeds();
 

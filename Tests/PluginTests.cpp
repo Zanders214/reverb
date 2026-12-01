@@ -361,8 +361,8 @@ void testEditor()
     runSine (p, 0.7f, 40);
     pumpMessages (200);
     check (pixelsChanged (before, render (*editor)) > 50, "the lamps and the waterfall light up with the signal");
-    check (findChild<WaterfallDisplay> (*editor) != nullptr && findChild<WaterfallDisplay> (*editor)->getLitRows() > 0,
-           "the tail lights rows of the waterfall");
+    check (findChild<WaterfallDisplay> (*editor) != nullptr && findChild<WaterfallDisplay> (*editor)->getBrightness() > 0.0f,
+           "the tail lights the waterfall");
 
     // The theme switch is there, and so is the preset window.
     check (findById (*editor, "theme") != nullptr && findChild<PresetButton> (*editor) != nullptr,
