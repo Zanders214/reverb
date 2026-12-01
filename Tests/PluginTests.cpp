@@ -1,0 +1,572 @@
+/*
+    Reverb plugin tests.
+
+    Drives the real ReverbAudioProcessor and its editor headlessly: parameter
+    layout, bus support, tail length, audio, state save/restore, presets, and
+    offscreen renders of the whole editor (both themes, two sizes) so every
+    paint / layout path runs exactly as it does in a host. The DSP maths has its
+    own tests in ReverbEngineTests.cpp; this file covers the host-facing
+    wrapper and the UI.
+
+    Same plain check() + int main() shape as the other tests, so it plugs into
+    CTest without a framework. On Linux CTest runs it under xvfb-run.
+*/
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "ParamIDs.h"
+
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace
+{
+int failures = 0;
+
+void check (bool condition, const std::string& message)
+{
+    std::printf ("  [%s] %s\n", condition ? "PASS" : "FAIL", message.c_str());
+    if (! condition)
+        ++failures;
+}
+
+bool approx (float a, float b, float tolerance) { return std::abs (a - b) <= tolerance; }
+
+float param (const ReverbAudioProcessor& p, const char* id)
+{
+    return p.getState().getRawParameterValue (id)->load();
+}
+
+void setParam (ReverbAudioProcessor& p, const char* id, float value)
+{
+    auto* prm = p.getState().getParameter (id);
+    prm->setValueNotifyingHost (prm->convertTo0to1 (value));
+}
+
+// Paints a component (and its visible children) into an offscreen software
+// image, so the render is identical on every platform and needs no window.
+juce::Image render (juce::Component& c)
+{
+    juce::Image image (juce::Image::ARGB, c.getWidth(), c.getHeight(), true, juce::SoftwareImageType());
+    juce::Graphics g (image);
+    c.paintEntireComponent (g, true);
+    return image;
+}
+
+// True when a render drew real content rather than a flat fill.
+bool hasDetail (const juce::Image& image)
+{
+    const auto reference = image.getPixelAt (0, 0);
+    int differing = 0;
+    for (int y = 0; y < image.getHeight(); y += 4)
+        for (int x = 0; x < image.getWidth(); x += 4)
+            if (image.getPixelAt (x, y) != reference)
+                ++differing;
+    return differing > 100;
+}
+
+// How many sampled pixels differ between two same-sized renders.
+int pixelsChanged (const juce::Image& a, const juce::Image& b)
+{
+    int changed = 0;
+    for (int y = 0; y < a.getHeight(); y += 2)
+        for (int x = 0; x < a.getWidth(); x += 2)
+            if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                ++changed;
+    return changed;
+}
+
+void pumpMessages (int milliseconds)
+{
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (milliseconds);
+}
+
+// Pumps the message loop until `done` holds or ~2 s pass; true if it held.
+template <typename Condition>
+bool pumpUntil (Condition done)
+{
+    for (int i = 0; i < 100 && ! done(); ++i)
+        pumpMessages (20);
+    return done();
+}
+
+juce::Component* findById (juce::Component& parent, const juce::String& id)
+{
+    for (auto* child : parent.getChildren())
+        if (child->getComponentID() == id)
+            return child;
+    return nullptr;
+}
+
+template <typename ComponentType>
+ComponentType* findChild (juce::Component& parent)
+{
+    for (auto* child : parent.getChildren())
+        if (auto* match = dynamic_cast<ComponentType*> (child))
+            return match;
+    return nullptr;
+}
+
+/** Runs a sine through the processor's real callback; returns the last block's RMS. */
+float runSine (ReverbAudioProcessor& p, float amplitude, int blocks, int block = 512)
+{
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buffer (2, block);
+    for (int b = 0; b < blocks; ++b)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int n = 0; n < block; ++n)
+                buffer.setSample (ch, n, amplitude * std::sin (0.0654f * (float) (b * block + n)));
+        p.processBlock (buffer, midi);
+    }
+    return buffer.getRMSLevel (0, 0, block);
+}
+
+// ---- Processor --------------------------------------------------------------
+void testProcessorBasics()
+{
+    std::printf ("Processor basics:\n");
+    ReverbAudioProcessor p;
+
+    check (p.getName() == "ZandersReverb", "the plug-in is called ZandersReverb");
+    check (! p.acceptsMidi() && ! p.producesMidi() && ! p.isMidiEffect(), "an audio effect: no MIDI in or out");
+    check (p.hasEditor(), "it has an editor");
+    check (approx ((float) p.getTailLengthSeconds(), 2.02f, 1.0e-3f), "its tail is PRE-DELAY plus DECAY (2.02 s)");
+    check (p.getNumPrograms() == 1 && p.getCurrentProgram() == 0 && p.getProgramName (0).isEmpty(),
+           "one unnamed program (presets are files)");
+    p.setCurrentProgram (0);
+    p.changeProgramName (0, "ignored");
+
+    check (approx (param (p, ParamID::decay), 2.0f, 1.0e-6f), "DECAY starts at 2 s");
+    check (juce::exactlyEqual (param (p, ParamID::space), 1.0f), "SPACE starts at HALL");
+    check (approx (param (p, ParamID::preDelay), 20.0f, 1.0e-4f) && approx (param (p, ParamID::lowCut), 80.0f, 1.0e-3f)
+             && approx (param (p, ParamID::damp), 8000.0f, 0.01f),
+           "PRE-DELAY 20 ms, LOW CUT 80 Hz, DAMP 8 kHz");
+    check (approx (param (p, ParamID::width), 1.0f, 1.0e-6f) && approx (param (p, ParamID::mix), 0.3f, 1.0e-6f)
+             && approx (param (p, ParamID::output), 0.0f, 1.0e-4f),
+           "WIDTH 100%, MIX 30%, OUTPUT 0 dB");
+    check (param (p, ParamID::freeze) < 0.5f, "FREEZE off");
+
+    auto* decay = p.getState().getParameter (ParamID::decay);
+    check (decay->getText (1.0f, 64) == "20.0 s" && decay->getText (decay->getDefaultValue(), 64) == "2.00 s",
+           "DECAY shows its time to the host (2.00 s .. 20.0 s)");
+    check (approx (decay->getDefaultValue(), 0.5f, 1.0e-3f), "2 s sits at the middle of the dial");
+    auto* damp = p.getState().getParameter (ParamID::damp);
+    check (damp->getText (damp->getDefaultValue(), 64) == "8.0 kHz", "DAMP shows its frequency");
+    auto* space = p.getState().getParameter (ParamID::space);
+    check (space->getText (1.0f, 64) == "Chamber", "SPACE names its choices (Room .. Chamber)");
+
+    p.prepareToPlay (48000.0, 512);
+    check (p.getLatencySamples() == 0, "no latency: the dry signal is never delayed");
+    p.releaseResources();
+}
+
+void testBusLayouts()
+{
+    std::printf ("Bus layouts:\n");
+    ReverbAudioProcessor p;
+    juce::AudioProcessor::BusesLayout layout;
+
+    layout.inputBuses.add (juce::AudioChannelSet::stereo());
+    layout.outputBuses.add (juce::AudioChannelSet::stereo());
+    check (p.checkBusesLayoutSupported (layout), "stereo in, stereo out");
+
+    layout.inputBuses.getReference (0)  = juce::AudioChannelSet::mono();
+    layout.outputBuses.getReference (0) = juce::AudioChannelSet::mono();
+    check (p.checkBusesLayoutSupported (layout), "mono in, mono out");
+
+    layout.outputBuses.getReference (0) = juce::AudioChannelSet::stereo();
+    check (! p.checkBusesLayoutSupported (layout), "not mono in, stereo out");
+
+    layout.inputBuses.getReference (0)  = juce::AudioChannelSet::create5point1();
+    layout.outputBuses.getReference (0) = juce::AudioChannelSet::create5point1();
+    check (! p.checkBusesLayoutSupported (layout), "not surround");
+}
+
+void testProcessing()
+{
+    std::printf ("Processing:\n");
+    ReverbAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+
+    setParam (p, ParamID::mix, 0.0f);
+    const float dry = runSine (p, 0.25f, 40);
+    check (approx (dry, 0.25f / std::sqrt (2.0f), 0.005f), "MIX 0%: the sine comes out as it went in");
+
+    setParam (p, ParamID::output, -12.0f);
+    const float quieter = runSine (p, 0.25f, 40);
+    check (approx (ReverbSpaces::gainToDb (quieter / dry), -12.0f, 0.05f), "OUTPUT -12 dB is 12 dB quieter");
+    setParam (p, ParamID::output, 0.0f);
+
+    setParam (p, ParamID::mix, 1.0f);
+    const float wet = runSine (p, 0.25f, 80);
+    check (wet > 0.02f && wet < 0.6f, "MIX 100%: the reverb alone, at a sensible level");
+
+
+    const auto meters = p.takeMeters();
+    check (meters.input > 0.2f && meters.tail > 0.01f && meters.output > 0.0f, "the meters follow the audio");
+
+    // The tail rings on after the sound stops, and FREEZE holds it.
+    setParam (p, ParamID::output, 0.0f);
+    runSine (p, 0.5f, 40);
+    const float ringing = runSine (p, 0.0f, 20);
+    check (ringing > 1.0e-3f, "the tail rings on after the sound stops");
+    setParam (p, ParamID::freeze, 1.0f);
+    runSine (p, 0.0f, 10);
+    const float held = runSine (p, 0.0f, 400);   // ~4 s, two DECAYs
+    check (held > 0.1f * ringing, "FREEZE holds it");
+    setParam (p, ParamID::freeze, 0.0f);
+
+    // From a fresh start silence stays silent.
+    p.prepareToPlay (48000.0, 512);
+    juce::AudioBuffer<float> silence (2, 512);
+    silence.clear();
+    juce::MidiBuffer midi;
+    p.processBlock (silence, midi);
+    check (silence.getMagnitude (0, 512) < 1.0e-9f, "silence in, silence out");
+}
+
+void testStateRoundTrip()
+{
+    std::printf ("State:\n");
+    ReverbAudioProcessor a;
+    setParam (a, ParamID::decay, 6.5f);
+    setParam (a, ParamID::space, 2.0f);
+    setParam (a, ParamID::preDelay, 80.0f);
+    setParam (a, ParamID::lowCut, 300.0f);
+    setParam (a, ParamID::damp, 4000.0f);
+    setParam (a, ParamID::width, 0.4f);
+    setParam (a, ParamID::mix, 0.7f);
+    setParam (a, ParamID::output, -3.0f);
+    setParam (a, ParamID::freeze, 1.0f);
+
+    juce::MemoryBlock saved;
+    a.getStateInformation (saved);
+
+    ReverbAudioProcessor b;
+    b.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (approx (param (b, ParamID::decay), 6.5f, 1.0e-3f) && juce::exactlyEqual (param (b, ParamID::space), 2.0f)
+             && approx (param (b, ParamID::preDelay), 80.0f, 1.0e-3f) && approx (param (b, ParamID::lowCut), 300.0f, 0.01f)
+             && approx (param (b, ParamID::damp), 4000.0f, 0.1f) && approx (param (b, ParamID::width), 0.4f, 1.0e-4f)
+             && approx (param (b, ParamID::mix), 0.7f, 1.0e-4f) && approx (param (b, ParamID::output), -3.0f, 0.05f)
+             && param (b, ParamID::freeze) >= 0.5f,
+           "every setting comes back with the project");
+
+    const char junk[] = "not a reverb state";
+    b.setStateInformation (junk, (int) sizeof (junk));
+    check (approx (param (b, ParamID::decay), 6.5f, 1.0e-3f), "a state that isn't Reverb's is ignored");
+}
+
+// ---- Editor -------------------------------------------------------------------
+void testEditor()
+{
+    std::printf ("Editor:\n");
+    ReverbAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+
+    check (editor->getWidth() == 360 && editor->getHeight() == 642, "the face is 360 x 642 at 1x");
+    check (editor->isResizable(), "and resizable");
+
+    for (const auto mode : { Zanders::ThemeMode::light, Zanders::ThemeMode::dark })
+    {
+        Zanders::ThemeManager::get().setMode (mode);
+        const auto name = std::string (mode == Zanders::ThemeMode::light ? "light" : "dark");
+        check (hasDetail (render (*editor)), "the " + name + " face renders at 1x");
+        editor->setSize (720, 1284);
+        check (hasDetail (render (*editor)), "the " + name + " face renders at 2x");
+        editor->setSize (360, 642);
+    }
+    const auto dark = render (*editor);
+    Zanders::ThemeManager::get().setMode (Zanders::ThemeMode::light);
+    check (pixelsChanged (dark, render (*editor)) > 1000, "the theme switch changes the whole face");
+    Zanders::ThemeManager::get().setMode (Zanders::ThemeMode::automatic);
+
+    // Every control lies inside the face, clear of the 26 px padding.
+    const auto inner = editor->getLocalBounds().reduced (26);
+    bool inside = true;
+    for (auto* child : editor->getChildren())
+        if (child->isVisible() && dynamic_cast<juce::TooltipWindow*> (child) == nullptr
+            && dynamic_cast<juce::ResizableCornerComponent*> (child) == nullptr)
+            if (! inner.contains (child->getBounds()))
+            {
+                inside = false;
+                std::printf ("    outside the padding: %s %s\n", child->getComponentID().toRawUTF8(),
+                             child->getBounds().toString().toRawUTF8());
+            }
+    check (inside, "every control sits inside the faceplate's padding");
+
+    // The SPACE keys: one lit, and a click picks another.
+    auto* plate = dynamic_cast<juce::TextButton*> (findById (*editor, "spacePLATE"));
+    auto* hall  = dynamic_cast<juce::TextButton*> (findById (*editor, "spaceHALL"));
+    check (plate != nullptr && hall != nullptr && hall->getToggleState() && ! plate->getToggleState(),
+           "four SPACE keys, HALL's lamp lit");
+    if (plate != nullptr && hall != nullptr)
+    {
+        plate->triggerClick();
+        pumpUntil ([&] { return plate->getToggleState(); });
+        check (juce::exactlyEqual (param (p, ParamID::space), 2.0f) && plate->getToggleState() && ! hall->getToggleState(),
+               "clicking PLATE picks it and moves the lamp");
+
+        setParam (p, ParamID::space, 3.0f);
+        auto* chamber = dynamic_cast<juce::TextButton*> (findById (*editor, "spaceCHAMBER"));
+        check (pumpUntil ([&] { return chamber != nullptr && chamber->getToggleState(); }), "the lamp follows automation");
+        check (chamber != nullptr && chamber->getButtonText() == "CHAMBER", "CHAMBER's legend fits its key whole");
+    }
+
+    // FREEZE is a toggle on its parameter.
+    auto* freeze = dynamic_cast<juce::TextButton*> (findById (*editor, ParamID::freeze));
+    check (freeze != nullptr && ! freeze->getToggleState(), "FREEZE's key is dark while it's off");
+    if (freeze != nullptr)
+    {
+        freeze->triggerClick();
+        check (pumpUntil ([&] { return param (p, ParamID::freeze) >= 0.5f; }), "clicking it turns FREEZE on");
+        check (freeze->getButtonText() == "FREEZE", "its legend fits the key whole");
+        freeze->triggerClick();
+        pumpUntil ([&] { return param (p, ParamID::freeze) < 0.5f; });
+    }
+
+    // Six faders, and they move their parameters.
+    int faders = 0;
+    for (const auto* id : { ParamID::preDelay, ParamID::width, ParamID::lowCut, ParamID::damp, ParamID::mix, ParamID::output })
+        faders += dynamic_cast<juce::Slider*> (findById (*editor, id)) != nullptr ? 1 : 0;
+    check (faders == 6, "there are six faders");
+    auto* damp = dynamic_cast<juce::Slider*> (findById (*editor, ParamID::damp));
+    if (damp != nullptr)
+    {
+        damp->setValue (3000.0, juce::sendNotificationSync);
+        check (approx (param (p, ParamID::damp), 3000.0f, 0.5f), "moving DAMP sets its parameter");
+    }
+
+    // The meters move with the audio.
+    const auto before = render (*editor);
+    setParam (p, ParamID::mix, 1.0f);
+    runSine (p, 0.7f, 40);
+    pumpMessages (200);
+    check (pixelsChanged (before, render (*editor)) > 50, "the LED strip and the DECAY meter light up with the signal");
+
+    // The theme switch is there, and so is the preset window.
+    check (findById (*editor, "theme") != nullptr && findChild<PresetButton> (*editor) != nullptr,
+           "the header has the theme switch and the preset window");
+}
+
+void testLevelStripAndMeter()
+{
+    std::printf ("Meters:\n");
+    ReverbAudioProcessor p;
+
+    LevelStrip strip;
+    strip.setSize (308, 40);
+    const auto dark = render (strip);
+    strip.setLevels (0.5f, 0.3f, 0.4f);
+    check (pixelsChanged (dark, render (strip)) > 20, "the LEDs light with the levels");
+
+    DecayMeter meter (p.getState());
+    meter.setSize (308, 114);
+    const auto idle = render (meter);
+    meter.setTailLevel (0.5f);
+    const auto lit = render (meter);
+    check (pixelsChanged (idle, lit) > 50, "the DECAY meter lights up with the tail");
+
+    setParam (p, ParamID::decay, 8.0f);
+    meter.refresh();
+    const auto longer = render (meter);
+    check (pixelsChanged (lit, longer) > 50, "and redraws the envelope when DECAY moves");
+
+    setParam (p, ParamID::freeze, 1.0f);
+    meter.refresh();
+    check (pixelsChanged (longer, render (meter)) > 50, "and when FREEZE goes on");
+}
+
+// ---- Presets -------------------------------------------------------------------
+void testPresets()
+{
+    std::printf ("Presets:\n");
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reverb-preset-tests");
+    root.deleteRecursively();
+    const auto folder = root.getChildFile ("Presets");
+
+    ReverbAudioProcessor p;
+    auto& presets = p.getPresets();
+    check (PresetManager::defaultFolder().getFullPathName().contains ("Reverb"), "presets have a home folder");
+    presets.setFolder (folder);
+    check (presets.getPresets().isEmpty() && presets.getCurrentName().isEmpty(), "there are none to start with");
+
+    setParam (p, ParamID::decay, 4.5f);
+    setParam (p, ParamID::space, 2.0f);
+    setParam (p, ParamID::mix, 0.6f);
+
+    check (presets.save ("  ").isNotEmpty(), "a preset needs a name");
+    check (presets.save ("Big Plate").isEmpty() && presets.fileFor ("Big Plate").existsAsFile()
+             && presets.getCurrentName() == "Big Plate",
+           "saving writes Big Plate.reverb into the folder and names the sound");
+
+    setParam (p, ParamID::decay, 0.5f);
+    setParam (p, ParamID::space, 0.0f);
+    setParam (p, ParamID::mix, 1.0f);
+    check (presets.load (presets.fileFor ("Big Plate")).isEmpty(), "it loads");
+    check (approx (param (p, ParamID::decay), 4.5f, 1.0e-3f) && juce::exactlyEqual (param (p, ParamID::space), 2.0f)
+             && approx (param (p, ParamID::mix), 0.6f, 1.0e-3f),
+           "and brings the sound back");
+
+    setParam (p, ParamID::width, 0.5f);
+    check (presets.currentIsSaved() && presets.update().isEmpty(), "UPDATE saves over the preset in use");
+
+    const auto exported = root.getChildFile ("Shared");
+    check (presets.exportTo (exported).isEmpty() && exported.withFileExtension (".reverb").existsAsFile(),
+           "EXPORT writes a .reverb file anywhere");
+
+    presets.loadInit();
+    check (approx (param (p, ParamID::decay), 2.0f, 1.0e-3f) && presets.getCurrentName().isEmpty(), "Init goes back to the defaults");
+
+    check (presets.importFrom (exported.withFileExtension (".reverb")).isEmpty()
+             && approx (param (p, ParamID::width), 0.5f, 1.0e-3f) && presets.fileFor ("Shared").existsAsFile(),
+           "IMPORT loads it and keeps a copy in the folder");
+
+    const auto bogus = root.getChildFile ("bogus.reverb");
+    bogus.replaceWithText ("<NOPE/>");
+    check (presets.load (bogus).isNotEmpty() && presets.importFrom (bogus).isNotEmpty(), "a file that isn't a preset is refused");
+
+    check (presets.remove ("Big Plate").isEmpty() && ! presets.fileFor ("Big Plate").existsAsFile(), "DELETE removes it");
+    check (presets.remove ("Nothing Here").isNotEmpty(), "deleting one that isn't there says so");
+    check (! presets.currentIsSaved() || presets.getCurrentName() == "Shared", "the preset in use is still named correctly");
+
+    // The name in use is saved with the project.
+    presets.save ("Kept");
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    ReverbAudioProcessor restored;
+    restored.setStateInformation (state.getData(), (int) state.getSize());
+    check (restored.getPresets().getCurrentName() == "Kept", "the project remembers which preset is in use");
+
+    root.deleteRecursively();
+}
+
+void testFactoryPresets()
+{
+    std::printf ("Factory presets:\n");
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reverb-factory-tests");
+    folder.deleteRecursively();
+
+    ReverbAudioProcessor p;
+    auto& presets = p.getPresets();
+    presets.setFolder (folder);
+
+    const auto& factory = PresetManager::factoryPresets();
+    check (factory.size() >= 6, "Reverb comes with its own presets");
+
+    bool known = true;
+    for (const auto& preset : factory)
+        for (const auto& [id, value] : preset.values)
+            known = known && p.getState().getParameter (id) != nullptr
+                    && approx (p.getState().getParameterRange (id).snapToLegalValue (value), value, 1.0e-4f);
+    check (known, "every factory setting is a real parameter, within its range");
+
+    check (presets.installFactoryPresets() == (int) factory.size(), "they're written into the folder the first time");
+    check (presets.installFactoryPresets() == 0, "and only the first time");
+    presets.fileFor (factory.front().name).deleteFile();
+    check (presets.installFactoryPresets() == 0 && ! presets.fileFor (factory.front().name).existsAsFile(),
+           "one that was deleted stays deleted");
+
+    check (presets.load (presets.fileFor ("Vocal Plate")).isEmpty() && juce::exactlyEqual (param (p, ParamID::space), 2.0f),
+           "Vocal Plate loads as PLATE");
+    folder.deleteRecursively();
+}
+
+void testPresetWindow()
+{
+    std::printf ("Preset window:\n");
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reverb-window-tests");
+    folder.deleteRecursively();
+
+    ReverbAudioProcessor p;
+    p.getPresets().setFolder (folder);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* window = findChild<PresetButton> (*editor);
+    check (window != nullptr && window->getLabel() == "PRESETS", "the preset window says PRESETS before one is in use");
+    if (window == nullptr)
+        return;
+
+    window->step (1);
+    check (p.getPresets().getCurrentName().isNotEmpty() && window->getLabel() != "PRESETS",
+           "its arrow loads the first factory preset and shows its name");
+    const auto first = p.getPresets().getCurrentName();
+    window->step (1);
+    window->step (-1);
+    check (p.getPresets().getCurrentName() == first, "and steps back and forth through them");
+
+    auto& panel = window->openPanel();
+    check (panel.isVisible() && editor->getIndexOfChildComponent (&panel) >= 0, "the name opens the presets panel over the face");
+    check (hasDetail (render (*editor)), "which renders");
+    window->closePanel();
+    check (window->getPanel() == nullptr, "and closes");
+
+    auto& naming = window->startNaming();
+    naming.field().setText ("Mine", true);
+    window->finishNaming (1);
+    check (p.getPresets().fileFor ("Mine").existsAsFile() && p.getPresets().getCurrentName() == "Mine",
+           "SAVE AS asks for a name and saves");
+
+    auto* deleting = window->startDeleting();
+    check (deleting != nullptr && deleting->getMessage().contains ("Mine"), "DELETE asks first, naming it");
+    window->finishDeleting (1);
+    check (! p.getPresets().fileFor ("Mine").existsAsFile(), "and deletes it");
+
+    editor.reset();
+    folder.deleteRecursively();
+}
+// With REVERB_SNAPSHOT_DIR set, writes the face in both themes (playing, at
+// 2x) as PNGs there, to look at the design without opening a host.
+void writeSnapshots()
+{
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("REVERB_SNAPSHOT_DIR", {});
+    if (dir.isEmpty())
+        return;
+
+    ReverbAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    setParam (p, ParamID::decay, 3.0f);
+    setParam (p, ParamID::preDelay, 40.0f);
+    setParam (p, ParamID::mix, 0.5f);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    editor->setSize (720, 1284);
+    runSine (p, 0.3f, 20);
+    pumpMessages (100);
+
+    for (const auto mode : { Zanders::ThemeMode::light, Zanders::ThemeMode::dark })
+    {
+        Zanders::ThemeManager::get().setMode (mode);
+        const auto file = juce::File (dir).getChildFile (mode == Zanders::ThemeMode::light ? "reverb-light.png" : "reverb-dark.png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        juce::PNGImageFormat().writeImageToStream (render (*editor), out);
+    }
+    Zanders::ThemeManager::get().setMode (Zanders::ThemeMode::automatic);
+}
+} // namespace
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+
+    std::printf ("Reverb plugin tests\n======================\n");
+
+    testProcessorBasics();
+    testBusLayouts();
+    testProcessing();
+    testStateRoundTrip();
+    testEditor();
+    testLevelStripAndMeter();
+    testPresets();
+    testFactoryPresets();
+    testPresetWindow();
+    writeSnapshots();
+
+    std::printf ("\n%s\n", failures == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
+    return failures == 0 ? 0 : 1;
+}
