@@ -9,63 +9,64 @@
 #include "ReverbSpaces.h"
 
 /**
-    ReverbVisualModel: the numbers behind the editor's meters, framework-free.
+    ReverbVisualModel: the numbers behind the editor's tank and meters,
+    framework-free.
 
-    The waterfall is a live spectrogram of the reverb's own sound, in 3D: 40
-    bands from 20 Hz to 20 kHz (left to right), and 13 rows of time, from now
-    (the front row) back to a window ago (the back row). Rows slide back as they
-    age, so when a sound stops you watch its tail die away into the distance,
-    the highs sooner as DAMP takes them. The window is the first of a ladder of
-    round lengths that holds PRE-DELAY and DECAY, so a whole tail fits and the
-    axis always reads in round numbers.
+    The tank is a steel plate on springs behind glass, as in a plate reverb.
+    The damper slides over it: DECAY pulls it away (a longer tail), so at the
+    shortest DECAY it covers most of the plate and at the longest none. Above
+    the plate a row of 24 red LEDs shows what the plate is ringing with now,
+    lowest band on the left: the reverb's own sound in 24 bands from 20 Hz to
+    20 kHz, tilted 3 dB an octave about 1 kHz, as analysers do, so a sound with
+    as much in every octave (pink) lights them evenly, and shown from -72 to -6
+    dBFS.
 
-    Levels are tilted 3 dB an octave about 1 kHz, as analysers do, so a sound
-    with as much in every octave (pink) reads level, and shown from -72 to -6
-    dBFS. The LED strip's three lamps follow the design system's rule:
-    brightness = 0.2 + 1.6 x intensity (capped at 1), off at zero.
+    The signal LEDs follow the design system's rule: brightness = 0.2 + 1.6 x
+    intensity (capped at 1), off at zero.
 */
 struct ReverbVisualModel
 {
     static constexpr float ledFloorDb  = -48.0f;   // the level LEDs are dark below this
 
-    // Every length's quarters are round to a tenth of a second, and each is at
-    // most a third longer than the one before, so a tail fills most of the rows.
-    static constexpr std::array<float, 17> windows { 0.4f, 0.8f, 1.2f, 1.6f, 2.0f, 2.4f, 2.8f, 3.2f, 4.0f, 4.8f,
-                                                     6.0f, 8.0f, 10.0f, 12.0f, 16.0f, 20.0f, 24.0f };
+    // ---- The tank ----------------------------------------------------------------
 
-    /** The waterfall's window, in seconds: the shortest on the ladder that holds the whole tail. */
-    static float windowSeconds (float preDelaySeconds, float decaySeconds) noexcept
-    {
-        const float total = std::max (0.0f, preDelaySeconds) + std::max (0.0f, decaySeconds);
-        for (const float w : windows)
-            if (w >= total - 1.0e-4f)
-                return w;
-        return windows.back();
-    }
+    /** The DECAY lever's marked times, in seconds. */
+    static constexpr std::array<float, 7> decayMarks { 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f };
 
-    /** The axis label at `k` quarters (0..4) of a window: "0", "0.6", "3", the last with " s". */
-    static std::string axisLabel (int k, float window)
+    /** A mark's label: "0.2", "1", "20 s" (the last says its unit). */
+    static std::string markLabel (float seconds)
     {
-        const float t = window * (float) std::clamp (k, 0, 4) / 4.0f;
         std::array<char, 16> text {};
-        if (std::abs (t - std::round (t)) < 1.0e-3f)
-            std::snprintf (text.data(), text.size(), "%d", (int) std::lround (t));
+        if (seconds < 1.0f)
+            std::snprintf (text.data(), text.size(), "%.1f", (double) seconds);
         else
-            std::snprintf (text.data(), text.size(), "%.1f", (double) t);
-        return std::string (text.data()) + (k == 4 ? " s" : "");
+            std::snprintf (text.data(), text.size(), "%d", (int) std::lround (seconds));
+        return std::string (text.data()) + (seconds >= decayMarks.back() ? " s" : "");
     }
 
-    // ---- The waterfall -----------------------------------------------------------
+    static constexpr float maxCover = 0.88f;   // the damper never quite covers the whole plate
 
-    static constexpr int   numRows   = 13;
-    static constexpr int   numBands  = 40;
+    /** How much of the plate the damper covers, 0..maxCover, for the DECAY lever at
+        `position` (0..1 along its travel): all the way left, it covers the most. */
+    static float damperCover (float position) noexcept
+    {
+        return (1.0f - std::clamp (position, 0.0f, 1.0f)) * maxCover;
+    }
+
+    /** How far the plate swings, in px at 1x, for the tail's LED intensity (0..1). */
+    static float plateSwing (float tailIntensity) noexcept
+    {
+        return 1.6f * std::clamp (tailIntensity, 0.0f, 1.0f);
+    }
+
+    // ---- The plate's LEDs ----------------------------------------------------------
+
+    static constexpr int   numBands  = 24;
     static constexpr float lowestHz  = 20.0f;
     static constexpr float highestHz = 20000.0f;
 
-    static constexpr float displayFloorDb = -72.0f;   // a bar is empty here...
-    static constexpr float displayTopDb   = -6.0f;    // ...and full here
-    static constexpr float amberFrom      = 0.7f;     // an LED segment this high up a bar is amber,
-    static constexpr float redFrom        = 0.9f;     // and this high up, red
+    static constexpr float displayFloorDb = -72.0f;   // an LED is dark here...
+    static constexpr float displayTopDb   = -6.0f;    // ...and fully lit here
     static constexpr float fallDbPerSecond = 120.0f;  // how fast a band may fall (a hit's flicker, not a tail)
 
     /** Band `k`'s centre, log-spaced from 20 Hz to 20 kHz. */
@@ -117,8 +118,8 @@ struct ReverbVisualModel
         return std::max (db, std::max (shownDb - fallDbPerSecond * std::max (0.0f, seconds), displayFloorDb - 6.0f));
     }
 
-    /** A bar's height, 0..1: its (tilted) level on the -72..-6 dBFS scale. */
-    static float barHeight (float db) noexcept
+    /** A band's LED brightness, 0..1: its (tilted) level on the -72..-6 dBFS scale. */
+    static float bandLevel (float db) noexcept
     {
         return std::isfinite (db) ? std::clamp ((db - displayFloorDb) / (displayTopDb - displayFloorDb), 0.0f, 1.0f) : 0.0f;
     }

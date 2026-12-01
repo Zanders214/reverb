@@ -7,7 +7,7 @@
     decay time each space actually gives, where the tail starts, what DAMP,
     LOW CUT, WIDTH and FREEZE do to it, that changing SPACE keeps the tail and
     doesn't click, that nothing runs away whatever the settings, and that the
-    reverb's sound reaches the editor's waterfall (TailScope).
+    reverb's sound reaches the editor's tank (TailScope).
 */
 
 #include "ReverbEngine.h"
@@ -497,7 +497,7 @@ void testStabilityAndMeters()
 
 void testScope()
 {
-    std::printf ("Scope (the reverb's sound, for the waterfall):\n");
+    std::printf ("Scope (the reverb's sound, for the tank):\n");
     auto scope = std::make_unique<TailScope>();
     for (int i = 0; i < 40000; ++i)
         scope->push ((float) i);

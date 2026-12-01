@@ -17,7 +17,9 @@
         (or, after setDialShowsValue(), its value as the slider writes it).
         setSmallDial() makes it one of a row of equal knobs: the same shape
         with the scale's ticks only.
-      - Linear slider: a fader in a groove.
+      - Linear slider: a fader in a groove. setLever() makes it a long lever
+        instead (Draw::lever): its cap's centre travels the slider's width,
+        less half the cap at each end.
       - Pop-up menus: a small plate with rounded corners, compact condensed
         items, engraved section headers and dividers, a lit LED by the
         ticked item and a black key behind the one under the mouse.
@@ -44,6 +46,10 @@ namespace Zanders
             readout (the editor writes its name and value under it). */
         static void setSmallDial (juce::Slider& s, bool small)  { s.getProperties().set (smallDialKey, small); }
         static bool isSmallDial (const juce::Slider& s)         { return s.getProperties()[smallDialKey]; }
+
+        /** A long horizontal lever (Draw::lever) rather than a fader. */
+        static void setLever (juce::Slider& s, bool lever)      { s.getProperties().set (leverKey, lever); }
+        static bool isLever (const juce::Slider& s)             { return s.getProperties()[leverKey]; }
 
         static void  setCompactKey (juce::Button& b)          { b.getProperties().set (compactKey, true); }
         static bool  isCompactKey (const juce::Button& b)     { return b.getProperties()[compactKey]; }
@@ -81,6 +87,7 @@ namespace Zanders
                                float startAngle, float endAngle, juce::Slider&) override;
         void drawLinearSlider (juce::Graphics&, int x, int y, int width, int height, float sliderPos,
                                float minSliderPos, float maxSliderPos, juce::Slider::SliderStyle, juce::Slider&) override;
+        int  getSliderThumbRadius (juce::Slider&) override;
 
         void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
         juce::Font getPopupMenuFont() override;
@@ -113,6 +120,7 @@ namespace Zanders
         static constexpr const char* dialValueKey = "zandersDialValue";
         static constexpr const char* smallDialKey = "zandersSmallDial";
         static constexpr const char* compactKey = "zandersCompactKey";
+        static constexpr const char* leverKey   = "zandersLever";
 
         float uiScale = 1.0f;
 

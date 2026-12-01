@@ -180,13 +180,14 @@ Source/
   ParamIDs.h                 the parameter IDs
   ReverbSpaces.h             the four spaces' designs and the controls' maths (pure, no JUCE)
   ReverbEngine.h             host-agnostic DSP core: pre-delay, low cut, the tank, width, mix
-  ReverbVisualModel.h        pure numbers behind the meters (the waterfall's bands, scale and window)
+  ReverbVisualModel.h        pure numbers behind the tank and meters (the damper, DECAY's marks, the plate's bands)
   TailScope.h                lock-free hand-off of the reverb's sound from the audio thread to the editor
-  TailAnalyser.h             the waterfall's FFT, bands and scrolling history (editor thread)
+  TailAnalyser.h             the plate's FFT and bands (editor thread)
   PresetManager.{h,cpp}      presets: the sound as a .reverb file, saved, loaded, exported, imported
-  PluginEditor.{h,cpp}       the faceplate: lamps, waterfall, space keys, seven knobs
-  LevelStrip.h               the IN / TAIL / OUT lamps
-  WaterfallDisplay.h         the waterfall: the reverb's sound, live, as a landscape of LED bars
+  PluginEditor.{h,cpp}       the faceplate: the tank, the DECAY lever, space keys, six knobs, FREEZE, meters
+  LevelStrip.h               the IN / TAIL / OUT meters
+  TankDisplay.h              the open tank: a plate on springs that rings with the reverb, and its damper
+  DecayLever.h               DECAY as a long lever, its times marked under it
   PresetButton.h             the preset window (arrows, name) and the save / delete prompts
   PresetPanel.h              the presets panel: the list and its keys
   ReverbTheme.h              what each design-system colour means here, fonts, value formatting
@@ -206,17 +207,20 @@ Tests/
 
 The editor is built from the **Zanders Plugins Designs** design system, natively in
 JUCE (no WebView): a brushed-aluminium faceplate in light mode and black anodised in
-dark mode, with corner screws and engraved legends. Across the top, the preset window,
-the IN / TAIL / OUT lamps and the theme switch. Under them, the waterfall: a live 3D
-spectrogram of the reverb's own sound (before MIX), as LED bars in a recessed window.
-The front row is what the reverb is playing now; the rows slide back as they age, a
-whole tail's length to the back row, so when a sound stops you watch its tail die
-away into the distance, the highs sooner as DAMP takes them. The audio thread hands
-its sound over through a lock-free ring (`TailScope`), and the FFT runs on the
-editor's thread (`TailAnalyser`). Then the four SPACE keys and FREEZE, and seven equal knurled knobs with spun-metal caps (DECAY,
-PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT). The face is authored at 760 x 536 and
-scales proportionally from 1x to 2x. The waterfall's bands, scale and window come from
-`ReverbVisualModel`, which is unit-tested.
+dark mode, with corner screws and engraved legends. Across the top, the preset window
+and the theme switch. Under them, the open tank: a steel plate hanging on springs
+behind glass, as in a plate reverb. It rings with the reverb's own sound (before
+MIX): it shakes, glows red from above and catches the light as loud as the tail is;
+the driver in its middle lights with the input and the L and R pickups with the
+output; and the 24 red LEDs over it show what it's ringing with, 20 Hz to 20 kHz.
+The audio thread hands its sound over through a lock-free ring (`TailScope`), and the
+FFT runs on the editor's thread (`TailAnalyser`). The damper slides over the plate as
+DECAY comes down (FREEZE pulls it off), and DECAY itself is the long lever under the
+tank, with its times marked: click one to jump to it. Then the four SPACE keys, six
+equal knurled knobs with spun-metal caps (PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX,
+OUTPUT), and FREEZE over the IN, TAIL and OUT meters. The face is authored at
+820 x 518 and scales proportionally from 1x to 2x. The damper's travel, the marks and
+the plate's bands come from `ReverbVisualModel`, which is unit-tested.
 
 `Source/Zanders/` is the design system's shared module (plug-in neutral, shared with
 the other Zanders plug-ins): its tokens, look-and-feel and parts. Its two faces,

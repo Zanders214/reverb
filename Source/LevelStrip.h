@@ -15,8 +15,8 @@
     (before MIX) and of the output: green, red and blue, lit from -48 dBFS up.
     Each cell has its LED, its name and a live value.
 
-    Compact (setCompact), it's a row of lamps for a header: each LED and its
-    name only, right-aligned, 14 px apart.
+    Stacked (setStacked), the three are one above another, 12 px apart, each
+    LED with its name and, on the right, its value: 96 x 60 at 1x.
 
     Read-only: the editor feeds it the meters on its timer.
 */
@@ -26,16 +26,10 @@ public:
     LevelStrip() { setInterceptsMouseClicks (false, false); }
 
     void setUiScale (float s) noexcept { uiScale = juce::jmax (0.1f, s); }
-    void setCompact (bool c)           { compact = c; repaint(); }
+    void setStacked (bool st)          { stacked = st; repaint(); }
 
-    /** The width the compact row needs at face scale `s`. */
-    static float compactWidth (float s)
-    {
-        float w = 0.0f;
-        for (const auto* name : { "IN", "TAIL", "OUT" })
-            w += (9.0f + 5.0f) * s + Zanders::Fonts::width (compactFont (s), name) + 14.0f * s;
-        return w - 14.0f * s;
-    }
+    static constexpr float stackedWidth  = 96.0f;
+    static constexpr float stackedHeight = 60.0f;
 
     /** The input, tail and output peaks (linear). */
     void setLevels (float inputPeak, float tailPeak, float outputPeak)
@@ -72,19 +66,22 @@ public:
         const float s = uiScale;
         const auto  bounds = getLocalBounds().toFloat();
 
-        if (compact)
+        if (stacked)
         {
-            const float led = 9.0f * s;
-            float x = bounds.getRight() - compactWidth (s);
-            g.setFont (compactFont (s));
-            for (const auto& cell : cells)
+            const auto nameFont  = Fonts::sans (12.0f * s, true, 0.08f);   // legend-led
+            const auto valueFont = Fonts::mono (9.0f * s);                 // readout-small
+            const float led = 10.0f * s;
+            for (size_t i = 0; i < cells.size(); ++i)
             {
-                Zanders::Draw::led (g, { x + led * 0.5f, bounds.getCentreY() }, led, cell.colour, M::ledLevel (cell.intensity), t, s);
-                x += led + 5.0f * s;
-                const float w = Zanders::Fonts::width (compactFont (s), cell.name);
-                Zanders::Draw::engravedText (g, cell.name, { x, bounds.getY(), w + 2.0f * s, bounds.getHeight() },
-                                             juce::Justification::centredLeft, t.ink.regular, t, s);
-                x += w + 14.0f * s;
+                const auto& cell = cells[i];
+                const juce::Rectangle row (bounds.getX(), bounds.getY() + (float) i * 24.0f * s, bounds.getWidth(), 12.0f * s);
+                Zanders::Draw::led (g, { row.getX() + led * 0.5f, row.getCentreY() }, led, cell.colour, M::ledLevel (cell.intensity), t, s);
+                g.setFont (nameFont);
+                Zanders::Draw::engravedText (g, cell.name, row.withTrimmedLeft (led + 8.0f * s), juce::Justification::centredLeft,
+                                             t.ink.regular, t, s);
+                g.setFont (valueFont);
+                g.setColour (t.ink.muted);
+                g.drawText (cell.value.upToFirstOccurrenceOf (" dB", false, false), row, juce::Justification::centredRight, false);
             }
             return;
         }
@@ -125,9 +122,7 @@ public:
     }
 
 private:
-    static juce::Font compactFont (float s) { return Reverb::Fonts::sans (11.0f * s, true, 0.16f); }   // legend-section
-
-    bool  compact = false;
+    bool  stacked = false;
     float input  = 0.0f;
     float tail   = 0.0f;
     float output = 0.0f;

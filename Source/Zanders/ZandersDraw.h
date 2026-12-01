@@ -463,4 +463,37 @@ namespace Zanders::Draw
         g.setColour (t.fader.line);
         g.fillRect (juce::Rectangle (1.5f * s, capH - 4.0f * s).withCentre (cap.getCentre()));
     }
+
+    /** A long lever (the size of a whole face): an 18 x 30 black cap with a red
+        index line, in a groove that runs the full width of `r` at its top. `x` is
+        where the value is, the cap's centre. */
+    inline void lever (juce::Graphics& g, juce::Rectangle<float> r, float x, const Theme& t, float s)
+    {
+        const float grooveH = 6.0f * s;
+        recess (g, { r.getX(), r.getY() + 12.0f * s, r.getWidth(), grooveH }, grooveH * 0.5f, t.cut.groove, t, s, CutStyle::groove);
+
+        const float capW = 18.0f * s;
+        const float cx = juce::jlimit (r.getX() + capW * 0.5f, r.getRight() - capW * 0.5f, x);
+        const juce::Rectangle cap (cx - capW * 0.5f, r.getY(), capW, 30.0f * s);
+        const float rad = 3.0f * s;
+
+        juce::Path shape;
+        shape.addRoundedRectangle (cap, rad);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.5f), juce::jmax (1, juce::roundToInt (5.0f * s)),
+                          { 0, juce::roundToInt (3.0f * s) }).drawForPath (g, shape);
+
+        juce::ColourGradient body (t.key.bottom, cap.getX(), 0.0f, t.key.bottom, cap.getRight(), 0.0f, false);
+        body.addColour (0.5, t.key.top);
+        g.setGradientFill (body);
+        g.fillPath (shape);
+
+        const float w = hairline (s);
+        g.setColour (juce::Colours::white.withAlpha (t.key.shine));
+        g.fillRect (cap.reduced (rad, 0.0f).withY (cap.getY() + w).withHeight (w));
+        g.setColour (t.key.edge);
+        g.drawRoundedRectangle (cap.reduced (w * 0.5f), rad, w);
+
+        g.setColour (t.knob.pointer);
+        g.fillRect (juce::Rectangle (2.0f * s, cap.getHeight() - 2.0f * w).withCentre (cap.getCentre()));
+    }
 }

@@ -1,9 +1,9 @@
 /*
     ReverbVisualModel unit tests.
 
-    The editor's numbers, framework-free: the waterfall's window, its bands (and
-    how a spectrum's bins are summed into them), its tilt, scale and ballistics,
-    the axis labels, and the LED and meter ballistics.
+    The editor's numbers, framework-free: the tank's damper and DECAY marks, the
+    plate's bands (and how a spectrum's bins are summed into them), their tilt,
+    scale and ballistics, and the LED and meter ballistics.
 */
 
 #include "ReverbVisualModel.h"
@@ -28,37 +28,33 @@ bool approx (float a, float b, float tolerance) { return std::abs (a - b) <= tol
 
 using M = ReverbVisualModel;
 
-void testWindow()
+void testTank()
 {
-    std::printf ("Window:\n");
-    check (approx (M::windowSeconds (0.02f, 2.0f), 2.4f, 1.0e-6f), "20 ms + 2 s fits a 2.4 s window");
-    check (approx (M::windowSeconds (0.0f, 2.0f), 2.0f, 1.0e-6f), "exactly 2 s fits a 2 s window");
-    check (approx (M::windowSeconds (0.0f, 0.2f), 0.4f, 1.0e-6f), "the shortest window is 0.4 s");
-    check (approx (M::windowSeconds (0.25f, 20.0f), 24.0f, 1.0e-6f), "the longest tail fits 24 s");
-    check (approx (M::windowSeconds (5.0f, 50.0f), 24.0f, 1.0e-6f), "and nothing goes past it");
+    std::printf ("Tank:\n");
+    check (approx (M::damperCover (0.0f), M::maxCover, 0.0f) && approx (M::damperCover (1.0f), 0.0f, 0.0f),
+           "the damper covers most of the plate at the shortest DECAY and none at the longest");
+    bool shrinking = true;
+    for (float p = 0.05f; p <= 1.0f; p += 0.05f)
+        shrinking = shrinking && M::damperCover (p) < M::damperCover (p - 0.05f);
+    check (shrinking, "and less of it the longer DECAY is");
+    check (approx (M::damperCover (-1.0f), M::maxCover, 0.0f) && approx (M::damperCover (2.0f), 0.0f, 0.0f),
+           "a position off the lever is clamped");
 
-    bool covers = true, rising = true;
-    float previous = 0.0f;
-    for (float decay = 0.2f; decay <= 20.0f; decay *= 1.1f)
-    {
-        const float w = M::windowSeconds (0.1f, decay);
-        covers = covers && w >= 0.1f + decay - 1.0e-4f;
-        rising = rising && w >= previous;
-        previous = w;
-    }
-    check (covers, "the window always holds PRE-DELAY and DECAY");
-    check (rising, "and never shrinks as DECAY grows");
+    check (M::markLabel (0.2f) == "0.2" && M::markLabel (0.5f) == "0.5" && M::markLabel (1.0f) == "1"
+             && M::markLabel (10.0f) == "10" && M::markLabel (20.0f) == "20 s",
+           "the lever's marks read 0.2, 0.5, 1 .. 10, 20 s");
+    check (approx (M::decayMarks.front(), ReverbSpaces::minDecaySeconds, 1.0e-6f)
+             && approx (M::decayMarks.back(), ReverbSpaces::maxDecaySeconds, 1.0e-6f),
+           "and span DECAY's whole range");
 
-    bool snug = true;
-    for (float decay = 1.0f; decay <= 20.0f; decay *= 1.05f)
-        snug = snug && M::windowSeconds (0.02f, decay) <= (0.02f + decay) * 1.34f;
-    check (snug, "and is never more than a third longer than the tail, so the tail fills the rows");
-
+    check (approx (M::plateSwing (0.0f), 0.0f, 0.0f) && M::plateSwing (1.0f) > M::plateSwing (0.5f)
+             && approx (M::plateSwing (5.0f), M::plateSwing (1.0f), 0.0f),
+           "the plate is still when silent and swings more as the tail gets louder, up to a point");
 }
 
 void testBands()
 {
-    std::printf ("Waterfall bands:\n");
+    std::printf ("Plate bands:\n");
     check (approx (M::bandHz (0), 20.0f, 1.0e-3f) && approx (M::bandHz (M::numBands - 1), 20000.0f, 0.5f),
            "the bands run from 20 Hz to 20 kHz");
     bool rising = true, between = true;
@@ -90,39 +86,23 @@ void testBands()
     std::vector<float> ramp (1025);
     for (size_t i = 0; i < ramp.size(); ++i)
         ramp[i] = (float) i;
-    const float centre = M::bandHz (3);
-    check (approx (M::bandPower (ramp.data(), (int) ramp.size(), binHz, 3), (float) (centre / binHz), 1.0e-3f),
+    const float centre = M::bandHz (0);
+    check (approx (M::bandPower (ramp.data(), (int) ramp.size(), binHz, 0), (float) (centre / binHz), 1.0e-3f),
            "read between the two bins round it");
 }
 
 void testBallistics()
 {
-    std::printf ("Waterfall levels:\n");
+    std::printf ("Plate levels:\n");
     check (approx (M::release (-60.0f, -10.0f, 0.016f), -10.0f, 0.0f), "a louder band shows at once");
     check (approx (M::release (-10.0f, -70.0f, 0.1f), -22.0f, 1.0e-4f), "a quieter one falls at 120 dB a second");
     check (approx (M::release (-10.0f, -20.0f, 0.5f), -20.0f, 0.0f), "but no further than it is");
     check (M::release (-77.0f, -200.0f, 10.0f) >= M::displayFloorDb - 6.0f, "and stops a little under the floor");
 
-    check (approx (M::barHeight (M::displayTopDb), 1.0f, 0.0f) && approx (M::barHeight (M::displayFloorDb), 0.0f, 0.0f)
-             && approx (M::barHeight (-39.0f), 0.5f, 1.0e-6f) && approx (M::barHeight (6.0f), 1.0f, 0.0f)
-             && approx (M::barHeight (-1.0e9f), 0.0f, 0.0f),
-           "a bar's height is its level on the -72..-6 dBFS scale, clamped");
-}
-
-void testAxis()
-{
-    std::printf ("Axis:\n");
-    check (M::axisLabel (0, 4.0f) == "0" && M::axisLabel (2, 4.0f) == "2" && M::axisLabel (4, 4.0f) == "4 s",
-           "a 4 s window reads 0 .. 4 s");
-    check (M::axisLabel (1, 6.0f) == "1.5" && M::axisLabel (1, 0.4f) == "0.1", "quarters show one decimal when they need it");
-    bool round = true;
-    for (const float w : M::windows)
-        for (int k = 0; k <= 4; ++k)
-        {
-            const float t = w * (float) k / 4.0f;
-            round = round && approx (t * 10.0f, std::round (t * 10.0f), 1.0e-3f);
-        }
-    check (round, "every window's quarters are round to a tenth of a second");
+    check (approx (M::bandLevel (M::displayTopDb), 1.0f, 0.0f) && approx (M::bandLevel (M::displayFloorDb), 0.0f, 0.0f)
+             && approx (M::bandLevel (-39.0f), 0.5f, 1.0e-6f) && approx (M::bandLevel (6.0f), 1.0f, 0.0f)
+             && approx (M::bandLevel (-1.0e9f), 0.0f, 0.0f),
+           "a band's LED is its level on the -72..-6 dBFS scale, clamped");
 }
 
 void testLeds()
@@ -143,10 +123,9 @@ int main()
 {
     std::printf ("ReverbVisualModel tests\n=======================\n");
 
-    testWindow();
+    testTank();
     testBands();
     testBallistics();
-    testAxis();
     testLeds();
 
     std::printf ("\n%s\n", failures == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED");

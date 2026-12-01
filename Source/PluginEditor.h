@@ -5,29 +5,31 @@
 
 #include "PluginProcessor.h"
 #include "LevelStrip.h"
-#include "WaterfallDisplay.h"
+#include "TankDisplay.h"
+#include "DecayLever.h"
 #include "PresetButton.h"
 #include "ReverbLookAndFeel.h"
 #include "Zanders/ZandersThemeSwitch.h"
 
 /**
-    ReverbAudioProcessorEditor, in the Zanders Plugins Designs rack look.
+    ReverbAudioProcessorEditor, in the Zanders Plugins Designs rack look: the
+    open tank.
 
-    A brushed-metal faceplate (light) or black anodised one (dark), 760 x 536
+    A brushed-metal faceplate (light) or black anodised one (dark), 820 x 518
     at 1x, top to bottom:
 
-      1. the header: wordmark, preset window, the IN, TAIL and OUT lamps and the
-         theme switch;
-      2. the waterfall: the tail over time as a landscape of LED bars,
-         frequency left to right, time going back (WaterfallDisplay);
-      3. four push keys for the SPACE: ROOM, HALL, PLATE, CHAMBER (the lamp of
-         the one in use is lit), then the FREEZE key;
-      4. seven equal knobs, each with its name and value under it: DECAY,
-         PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT;
-      5. a readout: the space, DECAY, PRE-DELAY and DAMP.
+      1. the header: wordmark, preset window and the theme switch;
+      2. TANK, with a readout of the space, the damper and the decay time, over
+         the tank: a steel plate on springs behind glass that rings with the
+         reverb's sound, with the damper over it (TankDisplay);
+      3. DECAY as a long lever under it, its times marked: pull the damper away
+         for a longer tail (DecayLever);
+      4. the four SPACE keys (ROOM, HALL, PLATE, CHAMBER) in a column; six equal
+         knobs with their names and values under them (PRE-DELAY, LOW CUT, DAMP,
+         WIDTH, MIX, OUTPUT); and FREEZE over the IN, TAIL and OUT meters.
 
     Everything is drawn natively (no WebView) and scales proportionally from
-    the 760 px design, 1x to 2x.
+    the 820 px design, 1x to 2x.
 */
 class ReverbAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                             private juce::Timer,
@@ -47,30 +49,32 @@ private:
     void timerCallback() override;
     void themeChanged() override;
     void paintHeader (juce::Graphics&, float scale) const;
+    void paintHeadings (juce::Graphics&, float scale) const;
     void paintKnobLabels (juce::Graphics&, float scale) const;
-    void paintReadout (juce::Graphics&, float scale) const;
     void chooseSpace (int index);
     void showSpace();
 
     ReverbAudioProcessor& processorRef;
     ReverbLookAndFeel     look;
 
-    // The knobs, in the order they're laid out: DECAY, PRE-DELAY, LOW CUT, DAMP,
-    // WIDTH, MIX, OUTPUT.
-    static constexpr int numKnobs = 7;
+    // The knobs, in the order they're laid out: PRE-DELAY, LOW CUT, DAMP, WIDTH,
+    // MIX, OUTPUT. DECAY is the lever.
+    static constexpr int numKnobs = 6;
     std::array<juce::Slider, numKnobs> knobs;
+    DecayLever decayLever;
 
     std::array<juce::TextButton, ReverbSpaces::numSpaces> spaceKeys;
     juce::TextButton freezeKey;
 
-    LevelStrip       levels;
-    WaterfallDisplay waterfall;
+    LevelStrip  levels;
+    TankDisplay tank;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     struct Attachments
     {
         std::array<std::unique_ptr<SliderAttachment>, numKnobs> knobs;
+        std::unique_ptr<SliderAttachment> decay;
         std::unique_ptr<ButtonAttachment> freeze;
     };
     Attachments attachments;
@@ -79,8 +83,10 @@ private:
     struct Layout
     {
         juce::Rectangle<int> header;
+        juce::Rectangle<int> tankHeading;
+        juce::Rectangle<int> decayHeading;
         std::array<juce::Rectangle<int>, numKnobs> knobLabels;
-        juce::Rectangle<int> readout;
+        std::array<juce::Rectangle<int>, 2> dividers;
     };
     Layout layout;
 

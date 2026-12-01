@@ -271,7 +271,7 @@ void testEditor()
     p.prepareToPlay (48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
 
-    check (editor->getWidth() == 760 && editor->getHeight() == 536, "the face is 760 x 536 at 1x");
+    check (editor->getWidth() == 820 && editor->getHeight() == 518, "the face is 820 x 518 at 1x");
     check (editor->isResizable(), "and resizable");
 
     for (const auto mode : { Zanders::ThemeMode::light, Zanders::ThemeMode::dark })
@@ -279,9 +279,9 @@ void testEditor()
         Zanders::ThemeManager::get().setMode (mode);
         const auto name = std::string (mode == Zanders::ThemeMode::light ? "light" : "dark");
         check (hasDetail (render (*editor)), "the " + name + " face renders at 1x");
-        editor->setSize (1520, 1072);
+        editor->setSize (1640, 1036);
         check (hasDetail (render (*editor)), "the " + name + " face renders at 2x");
-        editor->setSize (760, 536);
+        editor->setSize (820, 518);
     }
     const auto dark = render (*editor);
     Zanders::ThemeManager::get().setMode (Zanders::ThemeMode::light);
@@ -332,21 +332,32 @@ void testEditor()
         pumpUntil ([&] { return param (p, ParamID::freeze) < 0.5f; });
     }
 
-    // Seven equal knobs, and they move their parameters.
+    // Six equal knobs, and they move their parameters.
     int knobs = 0;
     std::set<int> sizes;
-    for (const auto* id : { ParamID::decay, ParamID::preDelay, ParamID::lowCut, ParamID::damp, ParamID::width, ParamID::mix, ParamID::output })
+    for (const auto* id : { ParamID::preDelay, ParamID::lowCut, ParamID::damp, ParamID::width, ParamID::mix, ParamID::output })
         if (auto* knob = dynamic_cast<juce::Slider*> (findById (*editor, id)))
         {
             knobs += knob->getSliderStyle() == juce::Slider::RotaryVerticalDrag ? 1 : 0;
             sizes.insert (knob->getWidth());
         }
-    check (knobs == 7 && sizes.size() == 1, "there are seven knobs, all the same size");
-    auto* decay = dynamic_cast<juce::Slider*> (findById (*editor, ParamID::decay));
-    if (decay != nullptr)
+    check (knobs == 6 && sizes.size() == 1, "there are six knobs, all the same size");
+
+    // DECAY is the lever under the tank, the full width, its times marked under it.
+    auto* lever = dynamic_cast<DecayLever*> (findById (*editor, ParamID::decay));
+    check (lever != nullptr && lever->getSliderStyle() == juce::Slider::LinearHorizontal && lever->getWidth() == 768,
+           "DECAY is a lever across the face");
+    if (lever != nullptr)
     {
-        decay->setValue (6.0, juce::sendNotificationSync);
-        check (approx (param (p, ParamID::decay), 6.0f, 0.01f), "turning DECAY sets its parameter");
+        lever->setValue (6.0, juce::sendNotificationSync);
+        check (approx (param (p, ParamID::decay), 6.0f, 0.01f), "moving it sets DECAY");
+        check (approx (lever->markX (0.2f), 9.0f, 0.5f) && approx (lever->markX (20.0f), 759.0f, 0.5f),
+               "its cap travels the whole groove, less half the cap at each end");
+        check (approx (lever->markX (2.0f), 9.0f + 750.0f * 0.5f, 1.0f), "2 s is halfway, as DECAY's knob had it");
+        const float y = (float) lever->getHeight() - 6.0f;
+        check (lever->markAt ({ lever->markX (5.0f) + 10.0f, y }) == 5.0f && lever->markAt ({ lever->markX (0.5f), y }) == 0.5f,
+               "a click on a time's label picks it");
+        check (! lever->markAt ({ lever->markX (5.0f), 10.0f }).has_value(), "a click on the lever itself doesn't");
     }
     auto* damp = dynamic_cast<juce::Slider*> (findById (*editor, ParamID::damp));
     if (damp != nullptr)
@@ -360,9 +371,9 @@ void testEditor()
     setParam (p, ParamID::mix, 1.0f);
     runSine (p, 0.7f, 40);
     pumpMessages (200);
-    check (pixelsChanged (before, render (*editor)) > 50, "the lamps and the waterfall light up with the signal");
-    check (findChild<WaterfallDisplay> (*editor) != nullptr && findChild<WaterfallDisplay> (*editor)->isShowingSound(),
-           "the reverb's sound shows in the waterfall");
+    check (pixelsChanged (before, render (*editor)) > 50, "the lamps and the tank light up with the signal");
+    check (findChild<TankDisplay> (*editor) != nullptr && findChild<TankDisplay> (*editor)->isRinging(),
+           "the plate rings with the reverb's sound");
 
     // The theme switch is there, and so is the preset window.
     check (findById (*editor, "theme") != nullptr && findChild<PresetButton> (*editor) != nullptr,
@@ -380,35 +391,39 @@ void testLevelStripAndMeter()
     strip.setLevels (0.5f, 0.3f, 0.4f);
     check (pixelsChanged (dark, render (strip)) > 20, "the LEDs light with the levels");
 
-    strip.setCompact (true);
-    strip.setSize ((int) std::ceil (LevelStrip::compactWidth (1.0f)), 20);
-    const auto compactDark = render (strip);
+    strip.setStacked (true);
+    strip.setSize ((int) LevelStrip::stackedWidth, (int) LevelStrip::stackedHeight);
+    const auto stackedLit = render (strip);
     strip.setLevels (0.0f, 0.0f, 0.0f);
-    check (pixelsChanged (render (strip), compactDark) > 10, "and as a compact row of lamps");
+    check (pixelsChanged (render (strip), stackedLit) > 10, "and stacked, one above another");
 
-    // The waterfall, live: driven by the processor's real callback, with the clock in our hands.
+    // The tank, live: driven by the processor's real callback, with the clock in our hands.
     ReverbAudioProcessor q;
     q.prepareToPlay (48000.0, 512);
     setParam (q, ParamID::mix, 1.0f);
     setParam (q, ParamID::decay, 0.5f);
-    WaterfallDisplay waterfall (q.getState(), q.getTailScope());
-    waterfall.setSampleRate (48000.0);
-    waterfall.setSize ((int) WaterfallDisplay::designWidth, (int) WaterfallDisplay::designHeight);
+    TankDisplay tank (q.getState(), q.getTailScope());
+    tank.setSampleRate (48000.0);
+    tank.setSize ((int) TankDisplay::designWidth, (int) TankDisplay::designHeight);
     double clock = 0.0;
-    waterfall.tick (clock);
-    const auto idle = render (waterfall);
-    check (! waterfall.isShowingSound(), "silent, the waterfall is empty");
+    tank.tick (clock);
+    const auto idle = render (tank);
+    check (hasDetail (idle) && ! tank.isRinging(), "silent, the plate is still");
 
     runSine (q, 0.5f, 10);
-    waterfall.tick (clock += 0.1);
-    const auto first = render (waterfall);
-    check (waterfall.isShowingSound() && pixelsChanged (idle, first) > 50, "it lights up with the reverb's sound");
+    tank.tick (clock += 0.1);
+    const auto first = render (tank);
+    check (tank.isRinging() && pixelsChanged (idle, first) > 50, "it rings with the reverb's sound: its LEDs light");
 
-    runSine (q, 0.5f, 10);
-    waterfall.tick (clock += 0.1);
-    check (pixelsChanged (first, render (waterfall)) > 50, "and moves as the sound plays: the rows slide back");
+    tank.setLevels (0.5f, 0.5f, 0.5f);
+    tank.tick (clock += 0.05);
+    const auto loud = render (tank);
+    tank.tick (clock += 0.05);
+    check (pixelsChanged (first, loud) > 50 && pixelsChanged (loud, render (tank)) > 50,
+           "and with the levels it glows and shakes, moving from frame to frame");
+    tank.setLevels (0.0f, 0.0f, 0.0f);
 
-    // The host keeps playing, silence now: the tail dies away and leaves the window.
+    // The host keeps playing, silence now: the tail dies away and the plate goes still.
     juce::MidiBuffer midi;
     juce::AudioBuffer<float> quiet (2, 512);
     for (int i = 0; i < 20; ++i)
@@ -418,22 +433,32 @@ void testLevelStripAndMeter()
             quiet.clear();
             q.processBlock (quiet, midi);
         }
-        waterfall.tick (clock += 0.1);
+        tank.tick (clock += 0.1);
     }
-    check (! waterfall.isShowingSound(), "when the sound stops, its tail dies away and the waterfall empties");
+    check (! tank.isRinging(), "when the sound stops, its tail dies away and the plate goes still");
 
-    // The host stops calling the plug-in at all: it empties by the clock rather than freezing.
+    // The host stops calling the plug-in at all: it goes still by the clock rather than freezing.
     runSine (q, 0.5f, 10);
-    waterfall.tick (clock += 0.1);
-    const bool lit = waterfall.isShowingSound();
+    tank.tick (clock += 0.1);
+    const bool rang = tank.isRinging();
     for (int i = 0; i < 40; ++i)
-        waterfall.tick (clock += 0.1);
-    check (lit && ! waterfall.isShowingSound(), "and if the host stops playing, it empties rather than freezing");
+        tank.tick (clock += 0.1);
+    check (rang && ! tank.isRinging(), "and if the host stops playing, it goes still rather than freezing");
 
-    const auto unfrozen = render (waterfall);
+    // DECAY moves the damper, springing there; FREEZE pulls it off the plate.
+    const float shortCover = tank.getCover();
+    setParam (q, ParamID::decay, 10.0f);
+    tank.tick (clock += 0.02);
+    const float moving = tank.getCover();
+    for (int i = 0; i < 60; ++i)
+        tank.tick (clock += 1.0 / 60.0);
+    check (shortCover > 0.55f && moving < shortCover && moving > tank.getCover() && tank.getCover() < 0.25f,
+           "a longer DECAY slides the damper back off the plate, not all at once");
+    const auto unfrozen = render (tank);
     setParam (q, ParamID::freeze, 1.0f);
-    waterfall.tick (clock += 0.1);
-    check (pixelsChanged (unfrozen, render (waterfall)) > 50, "FREEZE shows in its legend");
+    for (int i = 0; i < 60; ++i)
+        tank.tick (clock += 1.0 / 60.0);
+    check (tank.getCover() < 0.01f && pixelsChanged (unfrozen, render (tank)) > 50, "FREEZE pulls the damper right off");
 }
 
 // ---- Presets -------------------------------------------------------------------
@@ -556,7 +581,7 @@ void testPresetWindow()
     auto& panel = window->openPanel();
     check (panel.isVisible() && editor->getIndexOfChildComponent (&panel) >= 0, "the name opens the presets panel over the face");
     check (hasDetail (render (*editor)), "which renders");
-    for (const auto size : { juce::Point (760, 536), juce::Point (1520, 1072) })
+    for (const auto size : { juce::Point (820, 518), juce::Point (1640, 1036) })
     {
         editor->setSize (size.x, size.y);
         panel.setBounds (editor->getLocalBounds());
@@ -565,7 +590,7 @@ void testPresetWindow()
             onFace = onFace && editor->getLocalBounds().toFloat().contains (panel.keyBounds ((PresetPanel::Key) k));
         check (onFace, "the panel and all its keys fit on the face at " + std::to_string (size.x) + " px");
     }
-    editor->setSize (760, 536);
+    editor->setSize (820, 518);
     window->closePanel();
     check (window->getPanel() == nullptr, "and closes");
 
@@ -597,11 +622,11 @@ void writeSnapshots()
     setParam (p, ParamID::preDelay, 40.0f);
     setParam (p, ParamID::mix, 0.5f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (1520, 1072);
+    editor->setSize (1640, 1036);
 
     // A burst of noise, then a second and a bit of silence through the real
     // callback, letting the editor's timer take it in as it goes: the tail is
-    // on its way back through the waterfall.
+    // still ringing in the tank.
     juce::MidiBuffer midi;
     juce::AudioBuffer<float> block (2, 480);
     juce::Random random (7);
