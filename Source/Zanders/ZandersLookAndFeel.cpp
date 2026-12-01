@@ -175,9 +175,23 @@ namespace Zanders
     }
 
     void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
-                                        float, float, juce::Slider::SliderStyle, juce::Slider&)
+                                        float, float, juce::Slider::SliderStyle, juce::Slider& slider)
     {
+        if (isLever (slider))
+        {
+            // The groove runs the slider's whole width; JUCE hands us the cap's travel.
+            const auto indent = (float) getSliderThumbRadius (slider);
+            Draw::lever (g, juce::Rectangle (x, y, width, height).toFloat().expanded (indent, 0.0f), sliderPos, theme(), uiScale);
+            return;
+        }
         Draw::fader (g, juce::Rectangle (x, y, width, height).toFloat(), sliderPos, theme(), uiScale);
+    }
+
+    int LookAndFeel::getSliderThumbRadius (juce::Slider& slider)
+    {
+        if (isLever (slider))
+            return juce::roundToInt (9.0f * uiScale);   // half the lever's cap
+        return LookAndFeel_V4::getSliderThumbRadius (slider);
     }
 
     // Pop-up menus: a small plate. Sizes are the design's, at the face's scale.

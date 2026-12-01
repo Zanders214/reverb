@@ -10,6 +10,7 @@
 
 #include "RtSafety.h"
 #include "ReverbSpaces.h"
+#include "TailScope.h"
 
 namespace ReverbDetail
 {
@@ -367,6 +368,9 @@ public:
         return { inputPeak.exchange (0.0f), tailPeak.exchange (0.0f), outputPeak.exchange (0.0f) };
     }
 
+    /** The reverb's own sound, mono and before MIX, for the editor's analyser (one reader). */
+    const TailScope& getScope() const noexcept { return scope; }
+
     // --- Audio --------------------------------------------------------------------------
 
     void process (juce::AudioBuffer<float>& buffer) REVERB_RT_NONBLOCKING
@@ -438,6 +442,7 @@ public:
                 if (right == nullptr)
                     wetL = mid;
                 wetPeak = juce::jmax (wetPeak, std::abs (wetL), std::abs (wetR));
+                scope.push (mid);
 
                 const float m    = mix.getNextValue();
                 const float gain = outputGain.getNextValue();
@@ -458,6 +463,7 @@ public:
 
         storeMax (inputPeak, inPeak);
         storeMax (tailPeak, wetPeak);
+        scope.publish();
         storeMax (outputPeak, outPeak);
     }
 
@@ -546,6 +552,7 @@ private:
     std::atomic<float> inputPeak { 0.0f };
     std::atomic<float> tailPeak { 0.0f };
     std::atomic<float> outputPeak { 0.0f };
+    TailScope          scope;
 
     // Audio-thread state.
     double sampleRate = 44100.0;

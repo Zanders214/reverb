@@ -4,95 +4,70 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <string>
 
 #include "ReverbSpaces.h"
 
 /**
-    ReverbVisualModel: the numbers behind the editor's meters, framework-free.
+    ReverbVisualModel: the numbers behind the editor's tank and meters,
+    framework-free.
 
-    The waterfall is the tail over time, from the same numbers the engine runs
-    on: each row a moment after a sound, from 0 (the back row) to the meter's
-    window (the front row). Nothing comes out until PRE-DELAY has passed (those
-    rows stay empty); then the tail falls 60 dB over DECAY (on a -60..0 dB
-    scale), the highs faster as DAMP takes them, and LOW CUT trims the lows.
-    FROZEN, it never falls. The window is the first of a ladder of round lengths
-    that holds PRE-DELAY and DECAY, so the axis always reads in round numbers.
+    The tank is a steel plate on springs behind glass, as in a plate reverb.
+    The damper slides over it: DECAY pulls it away (a longer tail), so at the
+    shortest DECAY it covers most of the plate and at the longest none. Above
+    the plate a row of 24 red LEDs shows what the plate is ringing with now,
+    lowest band on the left: the reverb's own sound in 24 bands from 20 Hz to
+    20 kHz, tilted 3 dB an octave about 1 kHz, as analysers do, so a sound with
+    as much in every octave (pink) lights them evenly, and shown from -72 to -6
+    dBFS.
 
-    The waterfall and the LED strip's three lamps follow the design system's rule:
-    brightness = 0.2 + 1.6 x intensity (capped at 1), off at zero.
+    The signal LEDs follow the design system's rule: brightness = 0.2 + 1.6 x
+    intensity (capped at 1), off at zero.
 */
 struct ReverbVisualModel
 {
-    static constexpr float floorDb     = -60.0f;   // the envelope's scale: 60 dB, DECAY's definition
     static constexpr float ledFloorDb  = -48.0f;   // the level LEDs are dark below this
-    static constexpr float silenceDb   = -std::numeric_limits<float>::infinity();
 
-    // Every length's quarters are round to a tenth of a second, and each is at
-    // most a third longer than the one before, so the tail fills most of the rows.
-    static constexpr std::array<float, 17> windows { 0.4f, 0.8f, 1.2f, 1.6f, 2.0f, 2.4f, 2.8f, 3.2f, 4.0f, 4.8f,
-                                                     6.0f, 8.0f, 10.0f, 12.0f, 16.0f, 20.0f, 24.0f };
+    // ---- The tank ----------------------------------------------------------------
 
-    /** The meter's window, in seconds: the shortest on the ladder that holds the whole tail. */
-    static float windowSeconds (float preDelaySeconds, float decaySeconds) noexcept
+    /** The DECAY lever's marked times, in seconds. */
+    static constexpr std::array<float, 7> decayMarks { 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f };
+
+    /** A mark's label: "0.2", "1", "20 s" (the last says its unit). */
+    static std::string markLabel (float seconds)
     {
-        const float total = std::max (0.0f, preDelaySeconds) + std::max (0.0f, decaySeconds);
-        for (const float w : windows)
-            if (w >= total - 1.0e-4f)
-                return w;
-        return windows.back();
-    }
-
-    /** The tail's level `t` seconds after a sound, dB under its start (-inf before PRE-DELAY has passed). */
-    static float envelopeDb (float t, float preDelaySeconds, float decaySeconds, bool frozen) noexcept
-    {
-        if (t < preDelaySeconds)
-            return silenceDb;
-        if (frozen)
-            return 0.0f;
-        return floorDb * (t - preDelaySeconds) / std::max (decaySeconds, 1.0e-3f);
-    }
-
-    /** The axis label at `k` quarters (0..4) of a window: "0", "0.6", "3", the last with " s". */
-    static std::string axisLabel (int k, float window)
-    {
-        const float t = window * (float) std::clamp (k, 0, 4) / 4.0f;
         std::array<char, 16> text {};
-        if (std::abs (t - std::round (t)) < 1.0e-3f)
-            std::snprintf (text.data(), text.size(), "%d", (int) std::lround (t));
+        if (seconds < 1.0f)
+            std::snprintf (text.data(), text.size(), "%.1f", (double) seconds);
         else
-            std::snprintf (text.data(), text.size(), "%.1f", (double) t);
-        return std::string (text.data()) + (k == 4 ? " s" : "");
+            std::snprintf (text.data(), text.size(), "%d", (int) std::lround (seconds));
+        return std::string (text.data()) + (seconds >= decayMarks.back() ? " s" : "");
     }
 
-    // ---- The waterfall -----------------------------------------------------------
-    //
-    // The tail's spectrum over time, as rows of LED bars: 40 bands from 20 Hz to
-    // 20 kHz (left to right), and 13 moments after a sound, from 0 (the back row)
-    // to the meter's window (the front row), so its quarters fall on rows 0, 3, 6,
-    // 9 and 12 and read in round numbers (axisLabel).
-    //
-    // Each band's level is what the engine does to it: the LOW CUT's two one-pole
-    // highpasses on the way in, then 60 dB over DECAY, plus what DAMP's one-pole
-    // lowpass takes on every pass round the tank (so the highs die sooner, and
-    // sooner still in a small space, whose lines are short). FROZEN, nothing falls.
+    static constexpr float maxCover = 0.88f;   // the damper never quite covers the whole plate
 
-    static constexpr int   numRows     = 13;
-    static constexpr int   numBands    = 40;
-    static constexpr float lowestHz    = 20.0f;
-    static constexpr float highestHz   = 20000.0f;
-
-    struct Waterfall
+    /** How much of the plate the damper covers, 0..maxCover, for the DECAY lever at
+        `position` (0..1 along its travel): all the way left, it covers the most. */
+    static float damperCover (float position) noexcept
     {
-        int    space           = 1;
-        float  decaySeconds    = 2.0f;
-        float  preDelaySeconds = 0.02f;
-        float  dampHz          = 8000.0f;
-        float  lowCutHz        = 80.0f;
-        bool   frozen          = false;
-        double sampleRate      = 48000.0;
-    };
+        return (1.0f - std::clamp (position, 0.0f, 1.0f)) * maxCover;
+    }
+
+    /** How far the plate swings, in px at 1x, for the tail's LED intensity (0..1). */
+    static float plateSwing (float tailIntensity) noexcept
+    {
+        return 1.6f * std::clamp (tailIntensity, 0.0f, 1.0f);
+    }
+
+    // ---- The plate's LEDs ----------------------------------------------------------
+
+    static constexpr int   numBands  = 24;
+    static constexpr float lowestHz  = 20.0f;
+    static constexpr float highestHz = 20000.0f;
+
+    static constexpr float displayFloorDb = -72.0f;   // an LED is dark here...
+    static constexpr float displayTopDb   = -6.0f;    // ...and fully lit here
+    static constexpr float fallDbPerSecond = 120.0f;  // how fast a band may fall (a hit's flicker, not a tail)
 
     /** Band `k`'s centre, log-spaced from 20 Hz to 20 kHz. */
     static float bandHz (int k) noexcept
@@ -101,57 +76,52 @@ struct ReverbVisualModel
         return lowestHz * std::pow (highestHz / lowestHz, x);
     }
 
-    /** The moment row `i` stands for, in seconds: 0 at the back, the window at the front. */
-    static float rowSeconds (int row, float window) noexcept
+    /** Where band `k` starts (k = numBands: where the last one ends): halfway, on
+        a log scale, between its centre and the one below. */
+    static float bandEdgeHz (int k) noexcept
     {
-        return window * (float) std::clamp (row, 0, numRows - 1) / (float) (numRows - 1);
+        const float x = ((float) std::clamp (k, 0, numBands) - 0.5f) / (float) (numBands - 1);
+        return lowestHz * std::pow (highestHz / lowestHz, x);
     }
 
-    /** The average of a space's line lengths, in seconds: how often the tail meets DAMP. */
-    static float meanLineSeconds (int space) noexcept
+    /** The analyser's tilt at `hz`: +3 dB an octave above 1 kHz, -3 below. */
+    static float tiltDb (float hz) noexcept
     {
-        const auto& lines = ReverbSpaces::design (ReverbSpaces::spaceFromIndex (space)).lineMs;
-        float sum = 0.0f;
-        for (const float ms : lines)
-            sum += ms;
-        return sum / (float) lines.size() * 0.001f;
+        return 3.0f * std::log2 (std::max (hz, 1.0f) / 1000.0f);
     }
 
-    /** What one pass through DAMP's one-pole lowpass takes from `hz`, in dB (>= 0). */
-    static float dampLossDb (float hz, float dampHz, double sampleRate) noexcept
+    /** A band's power from a spectrum's bins (amplitude squared, bin `i` at
+        i x binHz): the sum of the bins inside the band or, for a band narrower
+        than a bin, the power at its centre, read between the two bins round it. */
+    static float bandPower (const float* binPower, int numBins, double binHz, int band) noexcept
     {
-        const double a = ReverbSpaces::onePoleCoefficient (dampHz, sampleRate);
-        const double c = std::cos (2.0 * 3.14159265358979323846 * std::min ((double) hz, 0.5 * sampleRate) / sampleRate);
-        const double power = a * a / (1.0 - 2.0 * (1.0 - a) * c + (1.0 - a) * (1.0 - a));
-        return (float) std::max (0.0, -10.0 * std::log10 (std::max (power, 1.0e-12)));
+        const double lo = bandEdgeHz (band), hi = bandEdgeHz (band + 1);
+        const int first = std::max (1, (int) std::ceil (lo / binHz));
+        const int last  = std::min (numBins - 1, (int) std::floor (hi / binHz));
+        if (first <= last)
+        {
+            float sum = 0.0f;
+            for (int i = first; i <= last; ++i)
+                sum += binPower[i];
+            return sum;
+        }
+        const double at = std::clamp ((double) bandHz (band) / binHz, 0.0, (double) (numBins - 1));
+        const int    i0 = std::min ((int) at, numBins - 2);
+        const float  f  = (float) (at - (double) i0);
+        return binPower[i0] + f * (binPower[i0 + 1] - binPower[i0]);
     }
 
-    /** What LOW CUT (two one-pole highpasses) does to `hz`, in dB (<= 0). */
-    static float lowCutDb (float hz, float lowCutHz, double sampleRate) noexcept
+    /** A band's level shown after `seconds`: it jumps up to a louder `db` and falls
+        at most 120 dB a second, so it doesn't flicker but still shows a tail truly. */
+    static float release (float shownDb, float db, float seconds) noexcept
     {
-        const double a = ReverbSpaces::onePoleCoefficient (lowCutHz, sampleRate);
-        const double c = std::cos (2.0 * 3.14159265358979323846 * std::min ((double) hz, 0.5 * sampleRate) / sampleRate);
-        const double once = (1.0 - a) * (1.0 - a) * (2.0 - 2.0 * c) / (1.0 - 2.0 * (1.0 - a) * c + (1.0 - a) * (1.0 - a));
-        return (float) std::min (0.0, 2.0 * 10.0 * std::log10 (std::max (once, 1.0e-12)));
+        return std::max (db, std::max (shownDb - fallDbPerSecond * std::max (0.0f, seconds), displayFloorDb - 6.0f));
     }
 
-    /** Band `hz`'s level `t` seconds after a sound, dB under the tail's start (-inf before PRE-DELAY has passed). */
-    static float waterfallDb (float hz, float t, const Waterfall& w) noexcept
+    /** A band's LED brightness, 0..1: its (tilted) level on the -72..-6 dBFS scale. */
+    static float bandLevel (float db) noexcept
     {
-        if (t < w.preDelaySeconds)
-            return silenceDb;
-        const float cut = lowCutDb (hz, w.lowCutHz, w.sampleRate);
-        if (w.frozen)
-            return cut;
-        const float perSecond = -floorDb / std::max (w.decaySeconds, 1.0e-3f)
-                              + dampLossDb (hz, w.dampHz, w.sampleRate) / meanLineSeconds (w.space);
-        return cut - perSecond * (t - w.preDelaySeconds);
-    }
-
-    /** A bar's height, 0..1: its level on the -60..0 dB scale (0 when silent). */
-    static float barHeight (float db) noexcept
-    {
-        return std::isfinite (db) ? std::clamp ((db - floorDb) / (0.0f - floorDb), 0.0f, 1.0f) : 0.0f;
+        return std::isfinite (db) ? std::clamp ((db - displayFloorDb) / (displayTopDb - displayFloorDb), 0.0f, 1.0f) : 0.0f;
     }
 
     /** A level LED's intensity, 0 at -48 dBFS and below to 1 at 0 dBFS. */

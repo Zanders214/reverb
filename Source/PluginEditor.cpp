@@ -18,16 +18,15 @@ namespace
 
     float paramValue (const ReverbAudioProcessor& p, const char* id) { return p.getState().getRawParameterValue (id)->load(); }
 
-    // The knobs, in layout order: DECAY, PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT.
+    // The knobs, in layout order: PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT.
     struct KnobSpec
     {
         const char* id;
         const char* name;
         const char* tooltip;
     };
-    constexpr std::array<KnobSpec, 7> kKnobs
+    constexpr std::array<KnobSpec, 6> kKnobs
     {{
-        { ParamID::decay,    "DECAY",     "How long the reverb takes to die away (by 60 dB): 0.2 to 20 seconds. Double-click: back to 2 s." },
         { ParamID::preDelay, "PRE-DELAY", "How long after the sound the reverb starts: 0 to 250 ms. A gap keeps the sound clear of its tail." },
         { ParamID::lowCut,   "LOW CUT",   "Keeps the lows out of the reverb, below 20 Hz to 1 kHz, so it doesn't muddy the mix." },
         { ParamID::damp,     "DAMP",      "Where the reverb's highs fade faster than the rest, 1 to 20 kHz: lower is darker, like a softer room." },
@@ -37,6 +36,13 @@ namespace
     }};
 
     constexpr float kKnobSize = 72.0f;
+    constexpr float kKnobGap  = 18.0f;
+    constexpr float kColumn   = 96.0f;   // the SPACE keys' column, and FREEZE's
+
+    constexpr const char* kDecayTip = "DECAY: how long the reverb takes to die away (by 60 dB), 0.2 to 20 seconds. "
+                                      "Click a time under the lever to jump to it. Double-click: back to 2 s.";
+
+    juce::String dot() { return juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")); }
 
     constexpr std::array<const char*, ReverbSpaces::numSpaces> kSpaceTips
     {
@@ -50,7 +56,7 @@ namespace
 ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processorRef (p),
-      waterfall (p.getState()),
+      tank (p.getState(), p.getTailScope()),
       face (p, look, *this)
 {
     // Every child without a look of its own (text fields, menus, tooltips)
@@ -82,6 +88,16 @@ ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
         attachments.knobs[i] = std::make_unique<SliderAttachment> (state, spec.id, knob);
     }
 
+    // --- The DECAY lever ---------------------------------------------------------------
+    decayLever.setDoubleClickReturnValue (true, state.getParameterRange (ParamID::decay)
+                                                    .convertFrom0to1 (state.getParameter (ParamID::decay)->getDefaultValue()));
+    decayLever.setTooltip (kDecayTip);
+    decayLever.setComponentID (ParamID::decay);
+    decayLever.setTitle ("decay");
+    decayLever.onValueChange = [this] { repaint(); };   // the readouts say the time
+    addAndMakeVisible (decayLever);
+    attachments.decay = std::make_unique<SliderAttachment> (state, ParamID::decay, decayLever);
+
     // --- SPACE keys --------------------------------------------------------------
     for (size_t i = 0; i < spaceKeys.size(); ++i)
     {
@@ -105,10 +121,10 @@ ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
     attachments.freeze = std::make_unique<ButtonAttachment> (state, ParamID::freeze, freezeKey);
 
     // --- Meters, preset window and theme switch -------------------------------------
-    levels.setCompact (true);
+    levels.setStacked (true);
     addAndMakeVisible (levels);
-    waterfall.setSampleRate (p.getSampleRate());
-    addAndMakeVisible (waterfall);
+    tank.setSampleRate (p.getSampleRate());
+    addAndMakeVisible (tank);
     addAndMakeVisible (face.presets);
 
     // The theme switch: Auto (the computer's setting), Light or Dark, shared by
@@ -125,7 +141,7 @@ ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
 
     setSize ((int) designWidth, (int) designHeight);
     shown.lastTick = juce::Time::getMillisecondCounterHiRes() * 0.001;
-    startTimerHz (30);
+    startTimerHz (60);   // the plate rings smoothly
 }
 
 ReverbAudioProcessorEditor::~ReverbAudioProcessorEditor()
@@ -177,14 +193,14 @@ void ReverbAudioProcessorEditor::timerCallback()
     shown.output = M::fall (shown.output, meters.output, seconds);
     shown.tail   = M::fall (shown.tail,   meters.tail,   seconds);
     levels.setLevels (shown.input, shown.tail, shown.output);
-    waterfall.setSampleRate (processorRef.getSampleRate());
-    waterfall.refresh();
-    waterfall.setTailLevel (shown.tail);
+    tank.setLevels (shown.input, shown.tail, shown.output);
+    tank.setSampleRate (processorRef.getSampleRate());
+    tank.tick (now);
 
     showSpace();
     face.presets.refresh();
 
-    // DECAY's value and the readout say FROZEN while it's on, and both are
+    // DECAY's value and the tank's readout say FROZEN while it's on, and both are
     // painted here: FREEZE's key (or the host) changing it repaints only the key.
     const bool frozen = paramValue (processorRef, ParamID::freeze) >= 0.5f;
     if (frozen != shown.frozen)
@@ -205,8 +221,11 @@ void ReverbAudioProcessorEditor::paint (juce::Graphics& g)
     face.plate.draw (g, getLocalBounds(), t, s);
 
     paintHeader (g, s);
+    paintHeadings (g, s);
     paintKnobLabels (g, s);
-    paintReadout (g, s);
+
+    for (const auto& divider : layout.dividers)
+        Zanders::Draw::engravedLineV (g, (float) divider.getX(), (float) divider.getY(), (float) divider.getBottom(), t, s);
 }
 
 void ReverbAudioProcessorEditor::paintHeader (juce::Graphics& g, float s) const
@@ -225,16 +244,41 @@ void ReverbAudioProcessorEditor::paintHeader (juce::Graphics& g, float s) const
     // The preset window, the lamps and the theme switch are children.
 }
 
+void ReverbAudioProcessorEditor::paintHeadings (juce::Graphics& g, float s) const
+{
+    const auto& t = Zanders::theme();
+    const auto headingFont = Fonts::sans (11.0f * s, true, 0.16f);   // legend-section
+    const auto readoutFont = Fonts::mono (10.0f * s);
+    const bool frozen = paramValue (processorRef, ParamID::freeze) >= 0.5f;
+    const auto decayText = frozen ? juce::String ("FROZEN") : Format::seconds (paramValue (processorRef, ParamID::decay));
+
+    // TANK, and what's in it: the space, how far the damper is in, the decay time.
+    const auto space = juce::jlimit (0, ReverbSpaces::numSpaces - 1, juce::roundToInt (paramValue (processorRef, ParamID::space)));
+    const auto& range = processorRef.getState().getParameterRange (ParamID::decay);
+    const float cover = frozen ? 0.0f : ReverbVisualModel::damperCover (range.convertTo0to1 (paramValue (processorRef, ParamID::decay)));
+    g.setFont (headingFont);
+    Zanders::Draw::engravedText (g, "TANK", layout.tankHeading.toFloat(), juce::Justification::centredLeft, t.ink.regular, t, s);
+    g.setFont (readoutFont);
+    Zanders::Draw::engravedText (g, juce::String (ReverbSpaces::spaceNames[(size_t) space]) + dot()
+                                        + "DAMPER " + Format::percent (cover) + " IN" + dot() + "RT60 " + decayText,
+                                 layout.tankHeading.toFloat(), juce::Justification::centredRight, t.ink.muted, t, s);
+
+    // DECAY, over its lever.
+    g.setFont (headingFont);
+    Zanders::Draw::engravedText (g, "DECAY" + dot() + "PULL THE DAMPER AWAY FOR A LONGER TAIL", layout.decayHeading.toFloat(),
+                                 juce::Justification::centredLeft, t.ink.regular, t, s);
+    g.setFont (readoutFont);
+    Zanders::Draw::engravedText (g, decayText, layout.decayHeading.toFloat(), juce::Justification::centredRight, t.ink.muted, t, s);
+}
+
 void ReverbAudioProcessorEditor::paintKnobLabels (juce::Graphics& g, float s) const
 {
     const auto& t = Zanders::theme();
     const auto nameFont  = Fonts::sans (11.0f * s, true, 0.22f);   // legend-knob
     const auto valueFont = Fonts::mono (10.0f * s);                // readout
-    const bool frozen    = paramValue (processorRef, ParamID::freeze) >= 0.5f;
 
     const std::array<juce::String, numKnobs> values
     {
-        frozen ? juce::String ("FROZEN") : Format::seconds (paramValue (processorRef, ParamID::decay)),
         Format::milliseconds (paramValue (processorRef, ParamID::preDelay)),
         Format::hertz (paramValue (processorRef, ParamID::lowCut)),
         Format::hertz (paramValue (processorRef, ParamID::damp)),
@@ -254,21 +298,6 @@ void ReverbAudioProcessorEditor::paintKnobLabels (juce::Graphics& g, float s) co
     }
 }
 
-void ReverbAudioProcessorEditor::paintReadout (juce::Graphics& g, float s) const
-{
-    const auto& t = Zanders::theme();
-    const auto space = juce::jlimit (0, ReverbSpaces::numSpaces - 1, juce::roundToInt (paramValue (processorRef, ParamID::space)));
-    const bool frozen = paramValue (processorRef, ParamID::freeze) >= 0.5f;
-    const juce::String dot (juce::CharPointer_UTF8 ("  \xc2\xb7  "));
-    const auto text = juce::String (ReverbSpaces::spaceNames[(size_t) space])
-                    + dot + "RT60 " + (frozen ? juce::String ("FROZEN") : Format::seconds (paramValue (processorRef, ParamID::decay)))
-                    + dot + "PRE " + Format::milliseconds (paramValue (processorRef, ParamID::preDelay))
-                    + dot + "DAMP " + Format::hertz (paramValue (processorRef, ParamID::damp));
-    g.setFont (Fonts::mono (10.0f * s));
-    Zanders::Draw::engravedText (g, text, layout.readout.toFloat(),
-                                 juce::Justification::centred, t.ink.muted, t, s);
-}
-
 void ReverbAudioProcessorEditor::resized()
 {
     uiScale = (float) getWidth() / designWidth;
@@ -277,61 +306,66 @@ void ReverbAudioProcessorEditor::resized()
 
     look.setUiScale (s);
     levels.setUiScale (s);
-    waterfall.setUiScale (s);
+    tank.setUiScale (s);
+    decayLever.setUiScale (s);
 
     auto area = getLocalBounds().reduced (px (kPanelPad));
 
-    // Header: the wordmark, the preset window; on the right the IN, TAIL and OUT
-    // lamps and the theme switch.
+    // Header: the wordmark and the preset window; on the right the theme switch.
     layout.header = area.removeFromTop (px (20.0f));
     {
         auto header = layout.header;
         face.themeSwitch.setBounds (header.removeFromRight (px (41.0f)).withSizeKeepingCentre (px (41.0f), px (16.0f)));
-        header.removeFromRight (px (16.0f));
-        levels.setBounds (header.removeFromRight ((int) std::ceil (LevelStrip::compactWidth (s)) + px (2.0f)));
-
         const auto wordmark = (int) std::ceil (Zanders::Fonts::width (wordmarkFont (s), juce::String (kWordmarkHouse) + kWordmarkName));
         header.removeFromLeft (wordmark + px (14.0f));
-        face.presets.setBounds (header.removeFromLeft (px (180.0f)).withSizeKeepingCentre (px (180.0f), px (18.0f)));
+        face.presets.setBounds (header.removeFromLeft (px (220.0f)).withSizeKeepingCentre (px (220.0f), px (18.0f)));
     }
 
-    // The waterfall, the full width.
-    area.removeFromTop (px (10.0f));
-    waterfall.setBounds (area.removeFromTop (px (WaterfallDisplay::designHeight)));
-
-    // Four SPACE keys, space-8 apart, then FREEZE.
+    // TANK, and the tank, the full width.
     area.removeFromTop (px (14.0f));
+    layout.tankHeading = area.removeFromTop (px (14.0f));
+    area.removeFromTop (px (6.0f));
+    tank.setBounds (area.removeFromTop (px (TankDisplay::designHeight)));
+
+    // DECAY, and its lever.
+    area.removeFromTop (px (14.0f));
+    layout.decayHeading = area.removeFromTop (px (14.0f));
+    area.removeFromTop (px (6.0f));
+    decayLever.setBounds (area.removeFromTop (px (DecayLever::designHeight)));
+
+    // The SPACE keys | six knobs | FREEZE and the meters, spread across.
+    area.removeFromTop (px (18.0f));
+    auto row = area.removeFromTop (px (104.0f));
+    const float fixed = 2.0f * kColumn + 2.0f + (float) numKnobs * kKnobSize + (float) (numKnobs - 1) * kKnobGap;
+    const float gap   = ((float) row.getWidth() / s - fixed) / 4.0f;
+    const auto  at    = [&row, s] (float x) { return row.getX() + (int) std::round (x * s); };
     {
-        auto row = area.removeFromTop (px (18.0f));
-        const auto key = row.removeFromRight (px (120.0f));
-        freezeKey.setBounds (key);
-        freezeKey.setButtonText (ReverbLookAndFeel::fitKeyLabel ("FREEZE", false, (float) key.getWidth(),
-                                                                   ReverbLookAndFeel::keyScale (false, (float) key.getHeight())));
-        row.removeFromRight (px (16.0f));
-        const int gap  = px (8.0f);
-        const int keyW = (row.getWidth() - gap * (int) (spaceKeys.size() - 1)) / (int) spaceKeys.size();
-        for (size_t i = 0; i < spaceKeys.size(); ++i)
+        const int keysH = px (4.0f * 18.0f + 3.0f * 8.0f);
+        int y = row.getCentreY() - keysH / 2;
+        for (auto& key : spaceKeys)
         {
-            spaceKeys[i].setBounds (i + 1 < spaceKeys.size() ? row.removeFromLeft (keyW) : row);
-            row.removeFromLeft (gap);
+            key.setBounds (row.getX(), y, px (kColumn), px (18.0f));
+            y += px (18.0f + 8.0f);
         }
     }
-
-    // Seven equal knobs, spread across, each with its name and value under it.
-    area.removeFromTop (px (16.0f));
+    layout.dividers[0] = { at (kColumn + gap), row.getY(), px (1.0f), row.getHeight() };
+    const float knobsX = kColumn + 1.0f + 2.0f * gap;
+    for (size_t i = 0; i < knobs.size(); ++i)
     {
-        auto row = area.removeFromTop (px (kKnobSize + 4.0f + 27.0f));
-        const float step = ((float) row.getWidth() - kKnobSize * s) / (float) (numKnobs - 1);
-        for (size_t i = 0; i < knobs.size(); ++i)
-        {
-            const int x = row.getX() + (int) std::round (step * (float) i);
-            knobs[i].setBounds (x, row.getY(), px (kKnobSize), px (kKnobSize));
-            layout.knobLabels[i] = juce::Rectangle<int> (x - px (16.0f), row.getY() + px (kKnobSize + 4.0f),
-                                                         px (kKnobSize + 32.0f), px (27.0f));
-        }
+        const int x = at (knobsX + (float) i * (kKnobSize + kKnobGap));
+        knobs[i].setBounds (x, row.getY(), px (kKnobSize), px (kKnobSize));
+        layout.knobLabels[i] = juce::Rectangle<int> (x - px (16.0f), row.getY() + px (kKnobSize + 4.0f),
+                                                     px (kKnobSize + 32.0f), px (27.0f));
     }
-
-    // The readout, in what's left.
-    area.removeFromTop (px (8.0f));
-    layout.readout = area.removeFromTop (px (14.0f));
+    const float knobsEnd = knobsX + (float) numKnobs * kKnobSize + (float) (numKnobs - 1) * kKnobGap;
+    layout.dividers[1] = { at (knobsEnd + gap), row.getY(), px (1.0f), row.getHeight() };
+    {
+        const int columnX = row.getRight() - px (kColumn);
+        const int columnH = px (18.0f + 12.0f + LevelStrip::stackedHeight);
+        const int y = row.getCentreY() - columnH / 2;
+        freezeKey.setBounds (columnX, y, px (kColumn), px (18.0f));
+        freezeKey.setButtonText (ReverbLookAndFeel::fitKeyLabel ("FREEZE", false, (float) freezeKey.getWidth(),
+                                                                   ReverbLookAndFeel::keyScale (false, (float) freezeKey.getHeight())));
+        levels.setBounds (columnX, y + px (30.0f), px (kColumn), px (LevelStrip::stackedHeight));
+    }
 }

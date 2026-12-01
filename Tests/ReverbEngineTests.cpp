@@ -6,13 +6,15 @@
     plugs straight into CTest. The tank is measured through the real engine: the
     decay time each space actually gives, where the tail starts, what DAMP,
     LOW CUT, WIDTH and FREEZE do to it, that changing SPACE keeps the tail and
-    doesn't click, and that nothing runs away whatever the settings.
+    doesn't click, that nothing runs away whatever the settings, and that the
+    reverb's sound reaches the editor's tank (TailScope).
 */
 
 #include "ReverbEngine.h"
 
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -493,6 +495,48 @@ void testStabilityAndMeters()
     check (everyRate, "runs at 22.05 to 192 kHz, with blocks of any size");
 }
 
+void testScope()
+{
+    std::printf ("Scope (the reverb's sound, for the tank):\n");
+    auto scope = std::make_unique<TailScope>();
+    for (int i = 0; i < 40000; ++i)
+        scope->push ((float) i);
+    check (scope->getWritten() == 0, "nothing shows until the block is published");
+    scope->publish();
+    check (scope->getWritten() == 40000, "then the reader sees every sample written");
+
+    std::vector<float> latest (100);
+    scope->read (40000, latest.data(), latest.size());
+    bool inOrder = true;
+    for (size_t i = 0; i < latest.size(); ++i)
+        inOrder = inOrder && approx (latest[i], (float) (39900 + i), 0.0f);
+    check (inOrder, "and reads back the latest samples in order, across the ring's wrap");
+
+    auto fresh = std::make_unique<TailScope>();
+    for (int i = 0; i < 50; ++i)
+        fresh->push ((float) i);
+    fresh->publish();
+    std::vector<float> early (100);
+    fresh->read (fresh->getWritten(), early.data(), early.size());
+    check (approx (early[0], 0.0f, 0.0f) && approx (early[49], 0.0f, 0.0f) && approx (early[50], 0.0f, 0.0f)
+             && approx (early[99], 49.0f, 0.0f),
+           "samples from before the start read as silence");
+
+    ReverbEngine engine;
+    prepareWet (engine, Space::hall, 2.0f);
+    engine.setMix (0.0f);
+    auto input = noise (samples (0.5), 0.5f);
+    run (engine, input);
+    const auto& tail = engine.getScope();
+    std::vector<float> heard (4096);
+    tail.read (tail.getWritten(), heard.data(), heard.size());
+    float loudest = 0.0f;
+    for (const float x : heard)
+        loudest = juce::jmax (loudest, std::abs (x));
+    check (tail.getWritten() == (std::uint64_t) samples (0.5), "the engine writes every sample it plays");
+    check (loudest > 0.01f, "the reverb's own sound, even with MIX at 0%");
+}
+
 void testMono()
 {
     std::printf ("Mono:\n");
@@ -530,6 +574,7 @@ int main()
     testWidth();
     testSpaceChange();
     testStabilityAndMeters();
+    testScope();
     testMono();
 
     std::printf ("\n%s\n", failures == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED");

@@ -22,8 +22,8 @@ namespace Reverb
         presets panel, the prompts) all scale from its width. */
     namespace Face
     {
-        inline constexpr float designWidth  = 760.0f;
-        inline constexpr float designHeight = 536.0f;
+        inline constexpr float designWidth  = 820.0f;
+        inline constexpr float designHeight = 518.0f;
     }
 
     namespace Palette

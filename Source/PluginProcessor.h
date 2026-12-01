@@ -50,6 +50,9 @@ public:
     /** The engine's meters since the last call (for the editor). */
     ReverbEngine::Meters takeMeters() noexcept { return engine.takeMeters(); }
 
+    /** The reverb's own sound, as it plays, for the editor's tank. */
+    const TailScope& getTailScope() const noexcept { return engine.getScope(); }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void pushControls() noexcept;
