@@ -5,7 +5,7 @@
 
 #include "PluginProcessor.h"
 #include "LevelStrip.h"
-#include "DecayMeter.h"
+#include "WaterfallDisplay.h"
 #include "PresetButton.h"
 #include "ReverbLookAndFeel.h"
 #include "Zanders/ZandersThemeSwitch.h"
@@ -13,21 +13,21 @@
 /**
     ReverbAudioProcessorEditor, in the Zanders Plugins Designs rack look.
 
-    A brushed-metal faceplate (light) or black anodised one (dark), 360 x 642
+    A brushed-metal faceplate (light) or black anodised one (dark), 760 x 536
     at 1x, top to bottom:
 
-      1. the header: wordmark, preset window, FREEZE key, and the theme
-         switch centred under FREEZE;
-      2. the DECAY knob (the design system's big knob, 172 px);
-      3. an LED strip: IN, TAIL and OUT;
-      4. four push keys for the SPACE: ROOM, HALL, PLATE, CHAMBER (the lamp of
-         the one in use is lit);
-      5. the DECAY meter: the tail's envelope as an LED meter, lit by the tail;
-      6. an engraved divider, then three rows of faders: PRE-DELAY and WIDTH,
-         LOW CUT and DAMP, MIX and OUTPUT.
+      1. the header: wordmark, preset window, the IN, TAIL and OUT lamps and the
+         theme switch;
+      2. the waterfall: the tail over time as a landscape of LED bars,
+         frequency left to right, time going back (WaterfallDisplay);
+      3. four push keys for the SPACE: ROOM, HALL, PLATE, CHAMBER (the lamp of
+         the one in use is lit), then the FREEZE key;
+      4. seven equal knobs, each with its name and value under it: DECAY,
+         PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT;
+      5. a readout: the space, DECAY, PRE-DELAY and DAMP.
 
     Everything is drawn natively (no WebView) and scales proportionally from
-    the 360 px design, 1x to 2x.
+    the 760 px design, 1x to 2x.
 */
 class ReverbAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                             private juce::Timer,
@@ -40,39 +40,37 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr float designWidth  = 360.0f;
-    static constexpr float designHeight = 642.0f;
+    static constexpr float designWidth  = 760.0f;
+    static constexpr float designHeight = 536.0f;
 
 private:
     void timerCallback() override;
     void themeChanged() override;
     void paintHeader (juce::Graphics&, float scale) const;
-    void paintFaderLabels (juce::Graphics&, float scale) const;
+    void paintKnobLabels (juce::Graphics&, float scale) const;
+    void paintReadout (juce::Graphics&, float scale) const;
     void chooseSpace (int index);
     void showSpace();
 
     ReverbAudioProcessor& processorRef;
     ReverbLookAndFeel     look;
 
-    juce::Slider decaySlider;
-
-    // The faders, in the order they're laid out, two to a row: PRE-DELAY, WIDTH;
-    // LOW CUT, DAMP; MIX, OUTPUT.
-    static constexpr int numFaders = 6;
-    std::array<juce::Slider, numFaders> faders;
+    // The knobs, in the order they're laid out: DECAY, PRE-DELAY, LOW CUT, DAMP,
+    // WIDTH, MIX, OUTPUT.
+    static constexpr int numKnobs = 7;
+    std::array<juce::Slider, numKnobs> knobs;
 
     std::array<juce::TextButton, ReverbSpaces::numSpaces> spaceKeys;
     juce::TextButton freezeKey;
 
-    LevelStrip    levels;
-    DecayMeter    decayMeter;
+    LevelStrip       levels;
+    WaterfallDisplay waterfall;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     struct Attachments
     {
-        std::unique_ptr<SliderAttachment> decay;
-        std::array<std::unique_ptr<SliderAttachment>, numFaders> faders;
+        std::array<std::unique_ptr<SliderAttachment>, numKnobs> knobs;
         std::unique_ptr<ButtonAttachment> freeze;
     };
     Attachments attachments;
@@ -81,8 +79,8 @@ private:
     struct Layout
     {
         juce::Rectangle<int> header;
-        std::array<juce::Rectangle<int>, numFaders> faderLabels;
-        int dividerY = 0;
+        std::array<juce::Rectangle<int>, numKnobs> knobLabels;
+        juce::Rectangle<int> readout;
     };
     Layout layout;
 

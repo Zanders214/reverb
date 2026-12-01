@@ -351,6 +351,23 @@ namespace Zanders::Draw
         }
     }
 
+    /** A small knob's scale, `size` px square at face scale `s`: the big knob's
+        11 ticks over 270 degrees, kept long and thick enough to read. */
+    inline void smallDialTicks (juce::Graphics& g, juce::Point<float> centre, float size, const Theme& t, float s)
+    {
+        const float k      = size / 172.0f;                          // the knob's own scale
+        const float kFace  = juce::jmax (0.75f, k / juce::jmax (0.1f, s));
+        const float radius = size * 0.5f - 10.0f * k;
+        const float width  = 1.5f * s;
+        g.setColour (t.ink.regular);
+        for (int i = 0; i <= 10; ++i)
+        {
+            juce::Path tick;
+            tick.addRectangle (-0.5f * width, -radius, width, (i % 5 == 0 ? 8.0f : 5.0f) * kFace * s);
+            g.fillPath (tick, juce::AffineTransform::rotation (juce::degreesToRadians (-135.0f + 27.0f * (float) i)).translated (centre));
+        }
+    }
+
     //==============================================================================
     /** Caches a knob's body as an image, one per size and theme. */
     class KnobCache
