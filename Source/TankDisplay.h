@@ -294,8 +294,10 @@ private:
 
             // Brushing, as on the faceplate.
             const float line = juce::jmax (1.0f, std::round (s));
-            for (float y = r.getY(); y < r.getBottom(); y += 2.0f * line)
+            const auto stripes = (int) std::ceil (r.getHeight() / (2.0f * line));
+            for (int i = 0; i < stripes; ++i)
             {
+                const float y = r.getY() + (float) i * 2.0f * line;
                 g.setColour (juce::Colours::white.withAlpha (0.08f));
                 g.fillRect (r.getX(), y, r.getWidth(), line);
                 g.setColour (juce::Colours::black.withAlpha (0.05f));
