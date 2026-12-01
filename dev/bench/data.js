@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796160337838,
+  "lastUpdate": 1796166123703,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -97,6 +97,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.256,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3d2a4674edc7c7bc94da70a78201316daf7a406a",
+          "message": "Merge pull request #4 from Zanders214/feature/open-tank\n\nOpen tank face: a plate on springs that rings with the reverb",
+          "timestamp": "2026-12-01T23:59:38+01:00",
+          "tree_id": "920b66df72a09c7947bb0dd6aa5e8238a0357c96",
+          "url": "https://github.com/Zanders214/reverb/commit/3d2a4674edc7c7bc94da70a78201316daf7a406a"
+        },
+        "date": 1796166123138,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 36459.628,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.342,
             "unit": "%"
           }
         ]
