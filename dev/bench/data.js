@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796167338957,
+  "lastUpdate": 1796168200625,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -165,6 +165,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.341,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c9fa379191acf4dda1fcf6a839c25f82fad6df75",
+          "message": "Merge pull request #6 from Zanders214/chore/sonar-code-smells\n\nClear SonarCloud's code smells",
+          "timestamp": "2026-12-02T00:33:58+01:00",
+          "tree_id": "b9bb763458267f303c902d657b07b6e711f1cd0a",
+          "url": "https://github.com/Zanders214/reverb/commit/c9fa379191acf4dda1fcf6a839c25f82fad6df75"
+        },
+        "date": 1796168199948,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 46030.333,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.432,
             "unit": "%"
           }
         ]
