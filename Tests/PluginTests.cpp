@@ -697,17 +697,25 @@ void testPanelAndControls()
         check (approx (param (p, ParamID::decay), 10.0f, 0.01f), "clicking 10 under the lever sets DECAY to 10 s");
     }
 
-    // The menus' items: lit, dimmed, with a colour of their own and a shortcut.
-    juce::Image image (juce::Image::ARGB, 200, 24, true);
-    juce::Graphics g (image);
+    // The menus' items: lit, dimmed, with a colour of their own and a shortcut. Each is
+    // drawn into an image of its own, its Graphics gone before it's read: on Windows,
+    // Direct2D only draws when the Graphics is done.
     auto& look = editor->getLookAndFeel();
     const auto colour = juce::Colours::orange;
-    look.drawPopupMenuItem (g, { 0, 0, 200, 24 }, false, true, true, true, false, "Lit", "Cmd+L", nullptr, nullptr);
-    const auto lit = image.createCopy();
-    image.clear (image.getBounds());
-    look.drawPopupMenuItem (g, { 0, 0, 200, 24 }, false, false, false, false, false, "Dim", "Cmd+D", nullptr, &colour);
+    const auto item = [&look] (bool highlighted, const juce::Colour* textColour)
+    {
+        juce::Image image (juce::Image::ARGB, 200, 24, true);
+        {
+            juce::Graphics g (image);
+            look.drawPopupMenuItem (g, { 0, 0, 200, 24 }, false, highlighted, highlighted, highlighted, false,
+                                    highlighted ? "Lit" : "Dim", highlighted ? "Cmd+L" : "Cmd+D", nullptr, textColour);
+        }
+        return image;
+    };
+    const auto lit = item (true, nullptr);
+    const auto dim = item (false, &colour);
     const juce::Image blank (juce::Image::ARGB, 200, 24, true);
-    check (pixelsChanged (blank, lit) > 50 && pixelsChanged (blank, image) > 2 && pixelsChanged (lit, image) > 50,
+    check (pixelsChanged (blank, lit) > 50 && pixelsChanged (blank, dim) > 2 && pixelsChanged (lit, dim) > 50,
            "menu items draw lit, and dimmed in their own colour with a shortcut");
 
     editor.reset();
