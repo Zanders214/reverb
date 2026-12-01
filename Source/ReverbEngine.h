@@ -46,7 +46,7 @@ namespace ReverbDetail
         /** A fractional tap, linearly interpolated; `delay` >= 0. */
         float tap (float delay) const noexcept
         {
-            const int   whole = (int) delay;
+            const auto  whole = (int) delay;
             const float frac  = delay - (float) whole;
             const float a = tap (whole);
             const float b = tap (whole + 1);
@@ -217,7 +217,8 @@ namespace ReverbDetail
                     }
 
             constexpr float norm = 0.35355339f;   // 1 / sqrt(8)
-            float left = 0.0f, right = 0.0f;
+            float left = 0.0f;
+            float right = 0.0f;
             for (size_t i = 0; i < (size_t) numLines; ++i)
             {
                 lines[i].push (norm * mix[i] + ((i & 1) == 0 ? inL : inR));
@@ -240,7 +241,10 @@ namespace ReverbDetail
         std::array<float, (size_t) numLines> passSeconds {};
         std::array<float, (size_t) numLines> gains {};
         std::array<float, (size_t) numLines> damped {};
-        std::array<float, (size_t) numLines> rotorCos {}, rotorSin {}, lfoCos {}, lfoSin {};
+        std::array<float, (size_t) numLines> rotorCos {};
+        std::array<float, (size_t) numLines> rotorSin {};
+        std::array<float, (size_t) numLines> lfoCos {};
+        std::array<float, (size_t) numLines> lfoSin {};
         float modDepth = 0.0f;
         float damping  = 1.0f;
     };
@@ -293,14 +297,14 @@ public:
         for (auto& tank : tanks)
             tank.allocate (sampleRate);
 
-        decay.reset (sampleRate, 0.05);
-        damp.reset (sampleRate, 0.05);
-        lowCut.reset (sampleRate, 0.05);
-        preDelay.reset (sampleRate, 0.2);
-        freeze.reset (sampleRate, freezeSeconds);
-        width.reset (sampleRate, 0.03);
-        mix.reset (sampleRate, 0.03);
-        outputGain.reset (sampleRate, 0.03);
+        smooth.decay.reset (sampleRate, 0.05);
+        smooth.damp.reset (sampleRate, 0.05);
+        smooth.lowCut.reset (sampleRate, 0.05);
+        smooth.preDelay.reset (sampleRate, 0.2);
+        smooth.freeze.reset (sampleRate, freezeSeconds);
+        smooth.width.reset (sampleRate, 0.03);
+        smooth.mix.reset (sampleRate, 0.03);
+        smooth.outputGain.reset (sampleRate, 0.03);
 
         fadeLength = juce::jmax (1, juce::roundToInt (sampleRate * fadeSeconds));
         prepared = true;
@@ -315,14 +319,14 @@ public:
 
         readControls();
         const auto snap = [] (auto& smoother) { smoother.setCurrentAndTargetValue (smoother.getTargetValue()); };
-        snap (decay);
-        snap (damp);
-        snap (lowCut);
-        snap (preDelay);
-        snap (freeze);
-        snap (width);
-        snap (mix);
-        snap (outputGain);
+        snap (smooth.decay);
+        snap (smooth.damp);
+        snap (smooth.lowCut);
+        snap (smooth.preDelay);
+        snap (smooth.freeze);
+        snap (smooth.width);
+        snap (smooth.mix);
+        snap (smooth.outputGain);
 
         for (auto& buffer : preDelayBuffers)
             buffer.clear();
@@ -339,15 +343,15 @@ public:
 
     // --- Controls (any thread) -------------------------------------------------------
 
-    void setDecaySeconds (float s) noexcept { decaySeconds.store (juce::jlimit (ReverbSpaces::minDecaySeconds, ReverbSpaces::maxDecaySeconds, s)); }
-    void setSpace (Space s) noexcept        { spaceIndex.store ((int) s); }
-    void setPreDelayMs (float ms) noexcept  { preDelayMs.store (juce::jlimit (0.0f, ReverbSpaces::maxPreDelayMs, ms)); }
-    void setDampHz (float hz) noexcept      { dampHz.store (juce::jlimit (ReverbSpaces::minDampHz, ReverbSpaces::maxDampHz, hz)); }
-    void setLowCutHz (float hz) noexcept    { lowCutHz.store (juce::jlimit (ReverbSpaces::minLowCutHz, ReverbSpaces::maxLowCutHz, hz)); }
-    void setWidth (float width01) noexcept  { widthAmount.store (juce::jlimit (0.0f, 1.0f, width01)); }
-    void setMix (float mix01) noexcept      { mixAmount.store (juce::jlimit (0.0f, 1.0f, mix01)); }
-    void setOutputDb (float db) noexcept    { outputDb.store (db); }
-    void setFreeze (bool on) noexcept       { freezeOn.store (on); }
+    void setDecaySeconds (float s) noexcept { settings.decaySeconds.store (juce::jlimit (ReverbSpaces::minDecaySeconds, ReverbSpaces::maxDecaySeconds, s)); }
+    void setSpace (Space s) noexcept        { settings.spaceIndex.store ((int) s); }
+    void setPreDelayMs (float ms) noexcept  { settings.preDelayMs.store (juce::jlimit (0.0f, ReverbSpaces::maxPreDelayMs, ms)); }
+    void setDampHz (float hz) noexcept      { settings.dampHz.store (juce::jlimit (ReverbSpaces::minDampHz, ReverbSpaces::maxDampHz, hz)); }
+    void setLowCutHz (float hz) noexcept    { settings.lowCutHz.store (juce::jlimit (ReverbSpaces::minLowCutHz, ReverbSpaces::maxLowCutHz, hz)); }
+    void setWidth (float width01) noexcept  { settings.widthAmount.store (juce::jlimit (0.0f, 1.0f, width01)); }
+    void setMix (float mix01) noexcept      { settings.mixAmount.store (juce::jlimit (0.0f, 1.0f, mix01)); }
+    void setOutputDb (float db) noexcept    { settings.outputDb.store (db); }
+    void setFreeze (bool on) noexcept       { settings.freezeOn.store (on); }
 
     /** MIX's two gains: the dry stays at full level up to 50%, the wet from 50%. */
     static float dryGain (float mix01) noexcept { return juce::jmin (1.0f, 2.0f * (1.0f - mix01)); }
@@ -388,7 +392,9 @@ public:
 
         float* left  = buffer.getWritePointer (0);
         float* right = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
-        float inPeak = 0.0f, wetPeak = 0.0f, outPeak = 0.0f;
+        float inPeak = 0.0f;
+        float wetPeak = 0.0f;
+        float outPeak = 0.0f;
 
         for (int start = 0; start < numSamples; start += controlStep)
         {
@@ -405,12 +411,13 @@ public:
                 // PRE-DELAY, then LOW CUT (two one-pole highpasses: 12 dB an octave).
                 preDelayBuffers[0].push (dryL);
                 preDelayBuffers[1].push (dryR);
-                const float delay = preDelay.getNextValue();
-                const float open  = 1.0f - freeze.getNextValue();   // FREEZE closes the input
+                const float delay = smooth.preDelay.getNextValue();
+                const float open  = 1.0f - smooth.freeze.getNextValue();   // FREEZE closes the input
                 const float inL   = open * highpass (lowCutState[0], preDelayBuffers[0].tap (delay));
                 const float inR   = open * highpass (lowCutState[1], preDelayBuffers[1].tap (delay));
 
-                float wetL = 0.0f, wetR = 0.0f;
+                float wetL = 0.0f;
+                float wetR = 0.0f;
                 if (fadeLeft > 0)
                 {
                     // Over the first 50 ms the input moves from the old space to the
@@ -423,7 +430,8 @@ public:
                     const float out     = smoothStep (x);
                     tanks[(size_t) active].process (in * inL, in * inR, wetL, wetR);
 
-                    float oldL = 0.0f, oldR = 0.0f;
+                    float oldL = 0.0f;
+                    float oldR = 0.0f;
                     tanks[(size_t) (1 - active)].process ((1.0f - in) * inL, (1.0f - in) * inR, oldL, oldR);
                     wetL += out * oldL;
                     wetR += out * oldR;
@@ -436,7 +444,7 @@ public:
 
                 // WIDTH: the wet's side signal, 0 (mono) to 100%.
                 const float mid  = 0.5f * (wetL + wetR);
-                const float side = 0.5f * (wetL - wetR) * width.getNextValue();
+                const float side = 0.5f * (wetL - wetR) * smooth.width.getNextValue();
                 wetL = mid + side;
                 wetR = mid - side;
                 if (right == nullptr)
@@ -444,8 +452,8 @@ public:
                 wetPeak = juce::jmax (wetPeak, std::abs (wetL), std::abs (wetR));
                 scope.push (mid);
 
-                const float m    = mix.getNextValue();
-                const float gain = outputGain.getNextValue();
+                const float m    = smooth.mix.getNextValue();
+                const float gain = smooth.outputGain.getNextValue();
                 const float dryG = dryGain (m);
                 const float wetG = wetGain (m);
                 left[i] = gain * (dryG * dryL + wetG * wetL);
@@ -488,15 +496,15 @@ private:
     /** Turns the controls into the smoothers' targets. */
     void readControls() noexcept
     {
-        targetSpace = ReverbSpaces::spaceFromIndex (spaceIndex.load());
-        decay.setTargetValue (decaySeconds.load());
-        damp.setTargetValue (dampHz.load());
-        lowCut.setTargetValue (lowCutHz.load());
-        preDelay.setTargetValue ((float) (preDelayMs.load() * 0.001 * sampleRate));
-        freeze.setTargetValue (freezeOn.load() ? 1.0f : 0.0f);
-        width.setTargetValue (widthAmount.load());
-        mix.setTargetValue (mixAmount.load());
-        outputGain.setTargetValue (ReverbSpaces::dbToGain (outputDb.load()));
+        targetSpace = ReverbSpaces::spaceFromIndex (settings.spaceIndex.load());
+        smooth.decay.setTargetValue (settings.decaySeconds.load());
+        smooth.damp.setTargetValue (settings.dampHz.load());
+        smooth.lowCut.setTargetValue (settings.lowCutHz.load());
+        smooth.preDelay.setTargetValue ((float) (settings.preDelayMs.load() * 0.001 * sampleRate));
+        smooth.freeze.setTargetValue (settings.freezeOn.load() ? 1.0f : 0.0f);
+        smooth.width.setTargetValue (settings.widthAmount.load());
+        smooth.mix.setTargetValue (settings.mixAmount.load());
+        smooth.outputGain.setTargetValue (ReverbSpaces::dbToGain (settings.outputDb.load()));
     }
 
     /** A new SPACE goes to the idle tank; the old one's tail fades out. One at a time. */
@@ -516,11 +524,11 @@ private:
     /** The tank's losses and the low cut, from the smoothers, `count` samples on. */
     void updateLosses (int count) noexcept
     {
-        const float seconds = count > 0 ? decay.skip (count) : decay.getCurrentValue();
-        const float dampHzNow = count > 0 ? damp.skip (count) : damp.getCurrentValue();
-        const float cutHz = count > 0 ? lowCut.skip (count) : lowCut.getCurrentValue();
+        const float seconds = count > 0 ? smooth.decay.skip (count) : smooth.decay.getCurrentValue();
+        const float dampHzNow = count > 0 ? smooth.damp.skip (count) : smooth.damp.getCurrentValue();
+        const float cutHz = count > 0 ? smooth.lowCut.skip (count) : smooth.lowCut.getCurrentValue();
         const float dampCoefficient = ReverbSpaces::onePoleCoefficient (dampHzNow, sampleRate);
-        const float frozen = freeze.getCurrentValue();
+        const float frozen = smooth.freeze.getCurrentValue();
 
         tanks[(size_t) active].setLoss (seconds, dampCoefficient, frozen);
         if (fadeLeft > 0)
@@ -538,15 +546,19 @@ private:
     }
 
     // Controls, written by any thread.
-    std::atomic<float> decaySeconds { 2.0f };
-    std::atomic<int>   spaceIndex { (int) Space::hall };
-    std::atomic<float> preDelayMs { 20.0f };
-    std::atomic<float> dampHz { 8000.0f };
-    std::atomic<float> lowCutHz { 80.0f };
-    std::atomic<float> widthAmount { 1.0f };
-    std::atomic<float> mixAmount { 0.3f };
-    std::atomic<float> outputDb { 0.0f };
-    std::atomic<bool>  freezeOn { false };
+    struct Settings
+    {
+        std::atomic<float> decaySeconds { 2.0f };
+        std::atomic<int>   spaceIndex { (int) Space::hall };
+        std::atomic<float> preDelayMs { 20.0f };
+        std::atomic<float> dampHz { 8000.0f };
+        std::atomic<float> lowCutHz { 80.0f };
+        std::atomic<float> widthAmount { 1.0f };
+        std::atomic<float> mixAmount { 0.3f };
+        std::atomic<float> outputDb { 0.0f };
+        std::atomic<bool>  freezeOn { false };
+    };
+    Settings settings;
 
     // Meters, written by the audio thread.
     std::atomic<float> inputPeak { 0.0f };
@@ -570,14 +582,19 @@ private:
     int   fadeLeft    = 0;
     int   fadeLength  = 1;
 
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> decay { 2.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> damp { 8000.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> lowCut { 80.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         preDelay { 0.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         freeze { 0.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         width { 1.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mix { 0.3f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> outputGain { 1.0f };
+    // The controls as they move, sample by sample.
+    struct Smoothers
+    {
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> decay { 2.0f };
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> damp { 8000.0f };
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> lowCut { 80.0f };
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         preDelay { 0.0f };
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         freeze { 0.0f };
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         width { 1.0f };
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mix { 0.3f };
+        juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> outputGain { 1.0f };
+    };
+    Smoothers smooth;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReverbEngine)
 };

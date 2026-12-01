@@ -279,7 +279,9 @@ namespace Zanders
             g.drawRoundedRectangle (key.reduced (0.5f), 2.5f * s, 1.0f);
         }
 
-        auto ink = lit ? t.key.legend : (textColour != nullptr ? *textColour : t.ink.regular);
+        auto ink = textColour != nullptr ? *textColour : t.ink.regular;
+        if (lit)
+            ink = t.key.legend;
         if (! isActive)
             ink = ink.withMultipliedAlpha (0.4f);
 
@@ -308,7 +310,8 @@ namespace Zanders
         if (shortcutKeyText.isNotEmpty())
         {
             g.setFont (Fonts::legend (11.0f * s, false, 0.04f));
-            g.setColour (lit ? ink : t.ink.muted.withMultipliedAlpha (isActive ? 1.0f : 0.4f));
+            const auto muted = t.ink.muted.withMultipliedAlpha (isActive ? 1.0f : 0.4f);
+            g.setColour (lit ? ink : muted);
             g.drawText (shortcutKeyText, row, juce::Justification::centredRight, false);
             g.setFont (font);
             g.setColour (ink);

@@ -6,7 +6,7 @@ namespace
 {
     const std::atomic<float>* find (const juce::AudioProcessorValueTreeState& state, const char* id)
     {
-        auto* value = state.getRawParameterValue (id);
+        const auto* value = state.getRawParameterValue (id);
         jassert (value != nullptr);   // every ID here is in the layout
         return value;
     }
@@ -43,7 +43,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbAudioProcessor::create
     const auto hzFromValue      = [] (float value, int) { return String (ReverbSpaces::formatHz (value).data()); };
 
     // DECAY: 0.2 to 20 s, 2 s at the middle of the dial.
-    NormalisableRange<float> decayRange (ReverbSpaces::minDecaySeconds, ReverbSpaces::maxDecaySeconds);
+    NormalisableRange decayRange (ReverbSpaces::minDecaySeconds, ReverbSpaces::maxDecaySeconds);
     decayRange.setSkewForCentre (2.0f);
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { ParamID::decay, 1 }, "Decay", decayRange, 2.0f,
@@ -58,7 +58,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbAudioProcessor::create
     layout.add (std::make_unique<AudioParameterChoice> (
         ParameterID { ParamID::space, 1 }, "Space", spaces, (int) ReverbSpaces::Space::hall));
 
-    NormalisableRange<float> preDelayRange (0.0f, ReverbSpaces::maxPreDelayMs);
+    NormalisableRange preDelayRange (0.0f, ReverbSpaces::maxPreDelayMs);
     preDelayRange.setSkewForCentre (50.0f);
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { ParamID::preDelay, 1 }, "Pre-Delay", preDelayRange, 20.0f,
@@ -67,13 +67,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbAudioProcessor::create
             return String (roundToInt (value)) + " ms";
         })));
 
-    NormalisableRange<float> lowCutRange (ReverbSpaces::minLowCutHz, ReverbSpaces::maxLowCutHz);
+    NormalisableRange lowCutRange (ReverbSpaces::minLowCutHz, ReverbSpaces::maxLowCutHz);
     lowCutRange.setSkewForCentre (150.0f);
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { ParamID::lowCut, 1 }, "Low Cut", lowCutRange, 80.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction (hzFromValue)));
 
-    NormalisableRange<float> dampRange (ReverbSpaces::minDampHz, ReverbSpaces::maxDampHz);
+    NormalisableRange dampRange (ReverbSpaces::minDampHz, ReverbSpaces::maxDampHz);
     dampRange.setSkewForCentre (6000.0f);
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { ParamID::damp, 1 }, "Damp", dampRange, 8000.0f,

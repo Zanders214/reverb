@@ -28,11 +28,7 @@ public:
     static constexpr int size  = 1 << order;   // 2048 samples: 43 ms at 48 kHz
 
     explicit TailAnalyser (const TailScope& source)
-        : scope (source),
-          fft (order),
-          window ((size_t) size, juce::dsp::WindowingFunction<float>::hann, false),
-          frame ((size_t) size * 2, 0.0f),
-          binPower ((size_t) size / 2 + 1, 0.0f)
+        : scope (source)
     {
         live.fill (quietDb);
         setSampleRate (48000.0);
@@ -60,8 +56,7 @@ public:
         started = true;
 
         // Fallen too far behind (the editor was away): skip to what's still there.
-        const auto keep = (std::uint64_t) (TailScope::capacity - (std::size_t) size);
-        if (written - readPosition > keep)
+        if (const auto keep = (std::uint64_t) (TailScope::capacity - (std::size_t) size); written - readPosition > keep)
             readPosition = written - keep;
 
         while (written - readPosition >= (std::uint64_t) hop)
@@ -117,10 +112,10 @@ private:
     }
 
     const TailScope& scope;
-    juce::dsp::FFT fft;
-    juce::dsp::WindowingFunction<float> window;
-    std::vector<float> frame;
-    std::vector<float> binPower;
+    juce::dsp::FFT fft { order };
+    juce::dsp::WindowingFunction<float> window { (size_t) size, juce::dsp::WindowingFunction<float>::hann, false };
+    std::vector<float> frame    = std::vector<float> ((size_t) size * 2, 0.0f);
+    std::vector<float> binPower = std::vector<float> ((size_t) size / 2 + 1, 0.0f);
 
     Spectrum live {};
 

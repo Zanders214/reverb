@@ -30,12 +30,12 @@ public:
     }
 
     /** Makes everything pushed so far visible to the reader. Once per block. */
-    void publish() noexcept { written.store (pending, std::memory_order_release); }
+    void publish() noexcept { written.store (pending); }
 
     // --- Reader -------------------------------------------------------------------------
 
     /** How many samples have been written since the start. */
-    std::uint64_t getWritten() const noexcept { return written.load (std::memory_order_acquire); }
+    std::uint64_t getWritten() const noexcept { return written.load(); }
 
     /** Copies the `count` samples that end just before sample number `end` into `dest`
         (count <= capacity). Samples from before the start read as silence. */

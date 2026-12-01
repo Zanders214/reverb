@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -8,6 +9,91 @@
 
 #include "PresetManager.h"
 #include "ReverbTheme.h"
+
+/** The rows of the presets panel's list: Init (row 0), then each preset in the folder. */
+struct PresetRows
+{
+    juce::Array<juce::File> files;
+    juce::String            current;   // the preset in use; empty for none
+
+    int  size() const noexcept        { return files.size() + 1; }
+    juce::String name (int row) const { return row == 0 ? juce::String ("Init") : files[row - 1].getFileNameWithoutExtension(); }
+    bool isCurrent (int row) const    { return row == 0 ? current.isEmpty() : name (row) == current; }
+
+    /** Whether row `row` is one of Reverb's own presets. */
+    bool isFactory (int row) const
+    {
+        if (row == 0)
+            return false;
+        const auto n = name (row);
+        const auto& factory = PresetManager::factoryPresets();
+        return std::any_of (factory.begin(), factory.end(), [&n] (const auto& f) { return n == f.name; });
+    }
+};
+
+/** The presets panel's plate, in design pixels at the face's design width (its
+    top left is 0, 0). From the top down: LIBRARY's list of `numRows` rows, then
+    PRESET's heading and keys, then FILES' heading and keys. */
+struct PresetPlate
+{
+    static constexpr float width  = 270.0f;
+    static constexpr float pad    = 14.0f;
+    static constexpr float headH  = 18.0f;
+    static constexpr float rowH   = 20.0f;
+    static constexpr float keyH   = 18.0f;
+    static constexpr float keyGap = 5.0f;
+    static constexpr int   mostRows = 9;   // the list scrolls past these
+    static constexpr float libraryHeadingY = 38.0f;
+    static constexpr float listY  = libraryHeadingY + headH;
+
+    int numRows = 1;
+
+    float listHeight() const noexcept     { return (float) juce::jlimit (4, mostRows, numRows) * rowH + 6.0f; }
+    float presetHeadingY() const noexcept { return listY + listHeight() + 8.0f; }
+    float presetKeysY() const noexcept    { return presetHeadingY() + headH; }
+    float filesHeadingY() const noexcept  { return presetKeysY() + keyH + 6.0f; }
+    float filesKeysY() const noexcept     { return filesHeadingY() + headH; }
+    float height() const noexcept         { return filesKeysY() + keyH + pad; }
+    juce::Rectangle<float> listWindow() const { return { pad, listY, width - 2.0f * pad, listHeight() }; }
+    juce::Rectangle<float> listInside() const { return listWindow().reduced (3.0f); }
+
+    /** Row `row` of the list, scrolled `scroll` design pixels down it. */
+    juce::Rectangle<float> row (int index, float scroll) const
+    {
+        const auto list = listInside();
+        return { list.getX(), list.getY() + (float) index * rowH - scroll, list.getWidth(), rowH };
+    }
+
+    /** Key `index`: SAVE AS, UPDATE and DELETE in PRESET's row, then IMPORT, EXPORT and FOLDER in FILES'. */
+    juce::Rectangle<float> key (int index) const
+    {
+        const int inRow = index % 3;
+        const float y   = index < 3 ? presetKeysY() : filesKeysY();
+        const float w   = (width - 2.0f * pad - 2.0f * keyGap) / 3.0f;
+        return { pad + (float) inRow * (w + keyGap), y, w, keyH };
+    }
+
+    /** Key `index`'s legend. */
+    static juce::String keyLegend (int index)
+    {
+        static constexpr std::array<const char*, 6> legends { "SAVE AS", "UPDATE", "DELETE", "IMPORT", "EXPORT", "FOLDER" };
+        return index >= 0 && index < (int) legends.size() ? juce::String (legends[(size_t) index]) : juce::String();
+    }
+
+    /** The cross that closes the plate, in `r`; brighter when `hot`. */
+    static void paintCross (juce::Graphics& g, juce::Rectangle<float> r, float s, const Zanders::Theme& t, bool hot)
+    {
+        const auto c = r.getCentre();
+        const float arm = 5.0f * s;
+        juce::Path cross;
+        cross.startNewSubPath (c.x - arm, c.y - arm);
+        cross.lineTo (c.x + arm, c.y + arm);
+        cross.startNewSubPath (c.x + arm, c.y - arm);
+        cross.lineTo (c.x - arm, c.y + arm);
+        g.setColour (hot ? t.ink.strong : t.ink.regular);
+        g.strokePath (cross, juce::PathStrokeType (1.6f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+};
 
 /**
     PresetPanel: the presets, on a small plate of their own screwed on over
@@ -54,25 +140,11 @@ public:
     void reload()
     {
         presets.installFactoryPresets();   // the first time only
-        files   = presets.getPresets();
-        current = presets.getCurrentName();
+        rows.files   = presets.getPresets();
+        rows.current = presets.getCurrentName();
+        geometry.numRows = rows.size();
         scrollBy (0.0f);
         repaint();
-    }
-
-    // The rows: 0 is Init, then each preset in the folder.
-    int  getNumRows() const noexcept           { return files.size() + 1; }
-    juce::String getRowName (int row) const    { return row == 0 ? juce::String ("Init") : files[row - 1].getFileNameWithoutExtension(); }
-    bool isRowCurrent (int row) const          { return row == 0 ? current.isEmpty() : getRowName (row) == current; }
-    bool isFactory (int row) const
-    {
-        if (row == 0)
-            return false;
-        const auto name = getRowName (row);
-        for (const auto& f : PresetManager::factoryPresets())
-            if (name == f.name)
-                return true;
-        return false;
     }
 
     bool isKeyEnabled (Key k) const
@@ -87,16 +159,16 @@ public:
     /** Where row `row` is, in this component (empty when scrolled out of the window). */
     juce::Rectangle<float> rowBounds (int row) const
     {
-        const auto r = rowOnPlate (row);
-        const auto list = listInside();
+        const auto r = geometry.row (row, scroll);
+        const auto list = geometry.listInside();
         if (r.getBottom() <= list.getY() || r.getY() >= list.getBottom())
             return {};
         return toView (r.getIntersection (list));
     }
 
-    juce::Rectangle<float> keyBounds (Key k) const   { return toView (keyOnPlate (k)); }
-    juce::Rectangle<float> closeBounds() const       { return toView ({ plateW - 36.0f, 7.0f, 22.0f, 22.0f }); }
-    juce::Rectangle<float> plateBounds() const       { return toView ({ 0.0f, 0.0f, plateW, plateHeight() }); }
+    juce::Rectangle<float> keyBounds (Key k) const   { return toView (geometry.key ((int) k)); }
+    juce::Rectangle<float> closeBounds() const       { return toView ({ PresetPlate::width - 36.0f, 7.0f, 22.0f, 22.0f }); }
+    juce::Rectangle<float> plateBounds() const       { return toView ({ 0.0f, 0.0f, PresetPlate::width, geometry.height() }); }
 
     void focus()
     {
@@ -104,7 +176,7 @@ public:
             grabKeyboardFocus();
     }
 
-    void close()
+    void close() const
     {
         if (handlers.closed != nullptr)
             handlers.closed();   // deletes this
@@ -113,14 +185,14 @@ public:
     /** Loads row `row` (Init for 0). */
     void loadRow (int row)
     {
-        if (row < 0 || row >= getNumRows() || handlers.load == nullptr)
+        if (row < 0 || row >= rows.size() || handlers.load == nullptr)
             return;
-        handlers.load (row == 0 ? juce::File() : files[row - 1]);
+        handlers.load (row == 0 ? juce::File() : rows.files[row - 1]);
         reload();
         showRow (row);
     }
 
-    void pressKey (Key k)
+    void pressKey (Key k) const
     {
         if (isKeyEnabled (k) && handlers.key != nullptr)
             handlers.key (k);
@@ -146,15 +218,15 @@ public:
         g.setFont (Fonts::sans (12.0f * s, true, 0.24f));
         Zanders::Draw::engravedText (g, "PRESETS", toView ({ 24.0f, 7.0f, 160.0f, 22.0f }),
                                      juce::Justification::centredLeft, t.ink.strong, t, s);
-        paintCross (g, closeBounds(), s, t);
-        const auto rule = toView ({ pad, 34.0f, plateW - 2.0f * pad, 1.0f });
+        PresetPlate::paintCross (g, closeBounds(), s, t, crossHot);
+        const auto rule = toView ({ PresetPlate::pad, 34.0f, PresetPlate::width - 2.0f * PresetPlate::pad, 1.0f });
         Zanders::Draw::engravedLineH (g, rule.getX(), rule.getRight(), rule.getY(), t, s);
 
-        paintHeading (g, "LIBRARY", juce::String (files.size()) + (files.size() == 1 ? " preset" : " presets"), libraryHeadingY);
+        paintHeading (g, "LIBRARY", juce::String (rows.files.size()) + (rows.files.size() == 1 ? " preset" : " presets"), PresetPlate::libraryHeadingY);
         paintList (g, s, t);
 
-        paintHeading (g, "PRESET", current.isEmpty() ? juce::String ("none in use") : current, presetHeadingY());
-        paintHeading (g, "FILES", {}, filesHeadingY());
+        paintHeading (g, "PRESET", rows.current.isEmpty() ? juce::String ("none in use") : rows.current, geometry.presetHeadingY());
+        paintHeading (g, "FILES", {}, geometry.filesHeadingY());
         for (int k = 0; k < numKeys; ++k)
             paintKey (g, (Key) k, s, t);
     }
@@ -206,7 +278,7 @@ public:
 
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
     {
-        scrollBy (-wheel.deltaY * rowH * 6.0f);
+        scrollBy (-wheel.deltaY * PresetPlate::rowH * 6.0f);
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -219,66 +291,30 @@ public:
         if (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey)
         {
             int row = 0;
-            while (row < getNumRows() && ! isRowCurrent (row))
+            while (row < rows.size() && ! rows.isCurrent (row))
                 ++row;
             const int step = key == juce::KeyPress::upKey ? -1 : 1;
-            loadRow (row >= getNumRows() ? 0 : juce::jlimit (0, getNumRows() - 1, row + step));
+            loadRow (row >= rows.size() ? 0 : juce::jlimit (0, rows.size() - 1, row + step));
             return true;
         }
         return false;
     }
 
 private:
-    // Design pixels on the plate (its top left is 0, 0), at the face's design width.
-    static constexpr float plateW = 270.0f;
-    static constexpr float pad    = 14.0f;
-    static constexpr float headH  = 18.0f;
-    static constexpr float rowH   = 20.0f;
-    static constexpr float keyH   = 18.0f;
-    static constexpr float keyGap = 5.0f;
-    static constexpr int   mostRows = 9;   // the list scrolls past these
-    static constexpr float libraryHeadingY = 38.0f;
-    static constexpr float listY  = libraryHeadingY + headH;
-
     float scale() const noexcept { return (float) getWidth() / Reverb::Face::designWidth; }
-
-    // From the top down: the list, PRESET's heading and keys, FILES' heading and keys.
-    float listHeight() const noexcept     { return (float) juce::jlimit (4, mostRows, getNumRows()) * rowH + 6.0f; }
-    float presetHeadingY() const noexcept { return listY + listHeight() + 8.0f; }
-    float presetKeysY() const noexcept    { return presetHeadingY() + headH; }
-    float filesHeadingY() const noexcept  { return presetKeysY() + keyH + 6.0f; }
-    float filesKeysY() const noexcept     { return filesHeadingY() + headH; }
-    float plateHeight() const noexcept    { return filesKeysY() + keyH + pad; }
-    juce::Rectangle<float> listWindow() const { return { pad, listY, plateW - 2.0f * pad, listHeight() }; }
-    juce::Rectangle<float> listInside() const { return listWindow().reduced (3.0f); }
-
-    juce::Rectangle<float> rowOnPlate (int row) const
-    {
-        const auto list = listInside();
-        return { list.getX(), list.getY() + (float) row * rowH - scroll, list.getWidth(), rowH };
-    }
-
-    juce::Rectangle<float> keyOnPlate (Key k) const
-    {
-        const int index = (int) k;
-        const int inRow = index % 3;
-        const float y   = index < 3 ? presetKeysY() : filesKeysY();
-        const float w   = (plateW - 2.0f * pad - 2.0f * keyGap) / 3.0f;
-        return { pad + (float) inRow * (w + keyGap), y, w, keyH };
-    }
 
     juce::Rectangle<float> toView (juce::Rectangle<float> onPlate) const
     {
         const float s = scale();
         // Under the preset window, across the face's middle, kept on the face.
         const float faceH = (float) getHeight() / juce::jmax (0.01f, s);
-        const float top   = juce::jlimit (6.0f, juce::jmax (6.0f, faceH - plateHeight() - 6.0f), anchorY);
-        return onPlate.translated ((Reverb::Face::designWidth - plateW) * 0.5f, top) * s;
+        const float top   = juce::jlimit (6.0f, juce::jmax (6.0f, faceH - geometry.height() - 6.0f), anchorY);
+        return onPlate.translated ((Reverb::Face::designWidth - PresetPlate::width) * 0.5f, top) * s;
     }
 
     int rowAt (juce::Point<float> p) const
     {
-        for (int row = 0; row < getNumRows(); ++row)
+        for (int row = 0; row < rows.size(); ++row)
             if (rowBounds (row).contains (p))
                 return row;
         return -1;
@@ -294,7 +330,7 @@ private:
 
     void scrollBy (float delta)
     {
-        const float most = juce::jmax (0.0f, (float) getNumRows() * rowH - listInside().getHeight());
+        const float most = juce::jmax (0.0f, (float) rows.size() * PresetPlate::rowH - geometry.listInside().getHeight());
         scroll = juce::jlimit (0.0f, most, scroll + delta);
         repaint();
     }
@@ -302,8 +338,8 @@ private:
     /** Scrolls just enough to show row `row`. */
     void showRow (int row)
     {
-        const auto list = listInside();
-        const auto r = rowOnPlate (row);
+        const auto list = geometry.listInside();
+        const auto r = geometry.row (row, scroll);
         if (r.getY() < list.getY())
             scrollBy (r.getY() - list.getY());
         else if (r.getBottom() > list.getBottom())
@@ -320,26 +356,12 @@ private:
         repaint();
     }
 
-    static juce::String keyLegend (Key k)
-    {
-        switch (k)
-        {
-            case Key::save:       return "SAVE AS";
-            case Key::update:     return "UPDATE";
-            case Key::remove:     return "DELETE";
-            case Key::importFile: return "IMPORT";
-            case Key::exportFile: return "EXPORT";
-            case Key::folder:     return "FOLDER";
-        }
-        return {};
-    }
-
     void paintHeading (juce::Graphics& g, const juce::String& name, const juce::String& note, float y) const
     {
         using namespace Reverb;
         const float s = scale();
         const auto& t = Zanders::theme();
-        const auto r = toView ({ pad, y, plateW - 2.0f * pad, headH });
+        const auto r = toView ({ PresetPlate::pad, y, PresetPlate::width - 2.0f * PresetPlate::pad, PresetPlate::headH });
         g.setFont (Fonts::sans (10.0f * s, true, 0.16f));
         Zanders::Draw::engravedText (g, name, r, juce::Justification::centredLeft, t.ink.muted, t, s);
         if (note.isNotEmpty())
@@ -353,17 +375,17 @@ private:
     void paintList (juce::Graphics& g, float s, const Zanders::Theme& t) const
     {
         using namespace Reverb;
-        const auto window = toView (listWindow());
+        const auto window = toView (geometry.listWindow());
         Zanders::Draw::recess (g, window, 3.0f * s, t.cut.window, t, s);
 
         juce::Graphics::ScopedSaveState saved (g);
-        g.reduceClipRegion (toView (listInside()).toNearestInt());
-        for (int row = 0; row < getNumRows(); ++row)
+        g.reduceClipRegion (toView (geometry.listInside()).toNearestInt());
+        for (int row = 0; row < rows.size(); ++row)
         {
-            const auto r = toView (rowOnPlate (row));
+            const auto r = toView (geometry.row (row, scroll));
             if (r.getBottom() < window.getY() || r.getY() > window.getBottom())
                 continue;
-            const bool on = isRowCurrent (row);
+            const bool on = rows.isCurrent (row);
             if (row == hotRow)
             {
                 g.setColour (juce::Colours::white.withAlpha (0.07f));
@@ -386,7 +408,7 @@ private:
             }
             inner.removeFromLeft (6.0f * s);
 
-            if (isFactory (row))
+            if (rows.isFactory (row))
             {
                 g.setFont (Fonts::sans (9.0f * s, true, 0.14f));
                 g.setColour (t.cut.idle.withAlpha (0.55f));
@@ -401,13 +423,13 @@ private:
 
             g.setFont (Fonts::sans (12.0f * s, on, 0.04f));
             g.setColour (on || row == hotRow ? t.key.legend : t.cut.idle);
-            g.drawText (Zanders::Fonts::fitted (g.getCurrentFont(), getRowName (row), inner.getWidth()), inner,
+            g.drawText (Zanders::Fonts::fitted (g.getCurrentFont(), rows.name (row), inner.getWidth()), inner,
                         juce::Justification::centredLeft, false);
         }
 
         // A thin bar at the right when the list scrolls.
-        const auto inside = listInside();
-        const float total = (float) getNumRows() * rowH;
+        const auto inside = geometry.listInside();
+        const float total = (float) rows.size() * PresetPlate::rowH;
         if (total > inside.getHeight())
         {
             const float h = inside.getHeight() * inside.getHeight() / total;
@@ -429,27 +451,14 @@ private:
         Zanders::Draw::key (g, r, down, t, s);
         g.setFont (Fonts::sans (9.5f * s, true, 0.14f));
         g.setColour (enabled && hotKey == (int) k ? t.key.legend : t.key.legend.withAlpha (0.82f));
-        g.drawText (keyLegend (k), r.translated (0.0f, down ? 1.0f * s : 0.0f), juce::Justification::centred, false);
-    }
-
-    void paintCross (juce::Graphics& g, juce::Rectangle<float> r, float s, const Zanders::Theme& t) const
-    {
-        const auto c = r.getCentre();
-        const float arm = 5.0f * s;
-        juce::Path cross;
-        cross.startNewSubPath (c.x - arm, c.y - arm);
-        cross.lineTo (c.x + arm, c.y + arm);
-        cross.startNewSubPath (c.x + arm, c.y - arm);
-        cross.lineTo (c.x - arm, c.y + arm);
-        g.setColour (crossHot ? t.ink.strong : t.ink.regular);
-        g.strokePath (cross, juce::PathStrokeType (1.6f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.drawText (PresetPlate::keyLegend ((int) k), r.translated (0.0f, down ? 1.0f * s : 0.0f), juce::Justification::centred, false);
     }
 
     PresetManager&          presets;
     Handlers                handlers;
     float anchorY    = 50.0f;  // design pixels: the plate's top
-    juce::Array<juce::File> files;
-    juce::String            current;
+    PresetRows              rows;
+    PresetPlate             geometry;
     float scroll     = 0.0f;   // design pixels
     int   hotRow     = -1;
     int   hotKey     = -1;

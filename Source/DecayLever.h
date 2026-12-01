@@ -30,7 +30,7 @@ public:
     void setUiScale (float s) noexcept { uiScale = juce::jmax (0.1f, s); }
 
     /** Where mark `seconds` is, across the lever. */
-    float markX (float seconds) const { return (float) getPositionOfValue ((double) seconds); }
+    float markX (float seconds) const { return (float) getPositionOfValue (seconds); }
 
     void paint (juce::Graphics& g) override
     {
@@ -51,7 +51,7 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         juce::Slider::mouseDown (e);   // starts the gesture
-        if (const auto mark = markAt (e.position))
+        if (const auto mark = markAt (e.position); mark.has_value())
             setValue ((double) *mark, juce::sendNotificationSync);
     }
 

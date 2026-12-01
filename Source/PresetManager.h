@@ -48,7 +48,7 @@ public:
 
     /** Sets the sound from a preset; anything it doesn't mention returns to its
         default. False (changing nothing) if it isn't a preset. */
-    bool apply (const juce::ValueTree& preset);
+    bool apply (const juce::ValueTree& preset) const;
 
     // Each returns an error to show, or an empty string on success.
 
