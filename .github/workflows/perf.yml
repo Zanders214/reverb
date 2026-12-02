@@ -92,6 +92,11 @@ jobs:
           alert-threshold: '150%'
           summary-always: true
 
+      # The step above leaves its own commit on a local gh-pages (pushed from dev
+      # and main, not from a PR), which the next step's fetch would refuse.
+      - name: Drop the local gh-pages
+        run: git branch -D gh-pages || true
+
       # The raw time per block and DSP load, charted as before but not gated: they
       # move with the runner's hardware (the same code has measured 23 to 47 us).
       - uses: benchmark-action/github-action-benchmark@v1
