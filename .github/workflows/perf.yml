@@ -60,15 +60,26 @@ jobs:
       - name: Build perf_bench
         run: cmake --build build --target perf_bench --parallel
 
+      # Shared runners differ in hardware, so say which one this run got: the
+      # raw numbers below move with it, the gated ratio shouldn't.
+      - name: Runner CPU
+        run: |
+          CPU=$(lscpu | sed -n 's/^Model name: *//p' | head -1)
+          echo "CPU: $CPU ($(nproc) cores)"
+          echo "Runner CPU: **$CPU** ($(nproc) cores)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run benchmark
         run: |
           BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
           echo "Running $BIN"
-          xvfb-run -a "$BIN" bench_result.json
+          xvfb-run -a "$BIN" bench_result.json bench_raw.json
 
+      # The gate: the reverb's cost as a multiple of a fixed reference workload
+      # timed on the same runner (Tests/perf_bench.cpp), so the runner's speed
+      # cancels out and a regression is the code's, not the machine's.
       - uses: benchmark-action/github-action-benchmark@v1
         with:
-          name: ZandersReverb DSP
+          name: ZandersReverb DSP vs reference
           tool: customSmallerIsBetter
           output-file-path: bench_result.json
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -78,5 +89,20 @@ jobs:
           auto-push: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
           comment-on-alert: true
           fail-on-alert: true
-          alert-threshold: '150%'          # generous, to absorb shared-runner noise
+          alert-threshold: '150%'
+          summary-always: true
+
+      # The raw time per block and DSP load, charted as before but not gated: they
+      # move with the runner's hardware (the same code has measured 23 to 47 us).
+      - uses: benchmark-action/github-action-benchmark@v1
+        with:
+          name: ZandersReverb DSP
+          tool: customSmallerIsBetter
+          output-file-path: bench_raw.json
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-pages-branch: gh-pages
+          benchmark-data-dir-path: dev/bench
+          auto-push: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
+          comment-on-alert: false
+          fail-on-alert: false
           summary-always: true
