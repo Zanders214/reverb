@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796172455200,
+  "lastUpdate": 1796173836340,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -267,6 +267,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.219,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b8059a75c6977fb822f495495997940817c8eb44",
+          "message": "Merge pull request #10 from Zanders214/feature/tank-upgrade\n\nTank upgrade: 16 lines, early reflections, BASS, IR convolution",
+          "timestamp": "2026-12-02T02:07:53+01:00",
+          "tree_id": "ac4712d96670205b5545d54007619c32faf6cf6d",
+          "url": "https://github.com/Zanders214/reverb/commit/b8059a75c6977fb822f495495997940817c8eb44"
+        },
+        "date": 1796173835800,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 95727.939,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.897,
             "unit": "%"
           }
         ]
