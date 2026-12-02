@@ -291,6 +291,7 @@ namespace ReverbDetail
                 for (auto& ap : channel)
                     ap.allocate (samples (ReverbSpaces::longestDiffuserMs()));
             early.allocate (rate);
+            lossInputs.fill (-1.0f);   // a new rate: the next setLoss works the losses out again
         }
 
         void clear() noexcept
@@ -335,6 +336,7 @@ namespace ReverbDetail
 
             bassCoefficient = ReverbSpaces::onePoleCoefficient (d.bassCrossoverHz, sampleRate);
             early.setDesign (d.early);
+            lossInputs.fill (-1.0f);   // new lengths: the next setLoss works them out
         }
 
         /** The three bands' losses per pass for DECAY (the mids), BASS (a multiple
@@ -342,20 +344,30 @@ namespace ReverbDetail
             (0..1) taking every loss away. Once per few samples. */
         void setLoss (float decaySeconds, float bass, float dampHz, float freeze) noexcept
         {
+            // Settled controls (the usual case): nothing to work out again.
+            const std::array<float, 4> wanted { decaySeconds, bass, dampHz, freeze };
+            if (wanted == lossInputs)
+                return;
+            lossInputs = wanted;
+
             // FREEZE scales every loss (in dB) down to nothing; a hair short of a
             // gain of 1, so rounding can never make the tail grow (that last
             // millionth takes some 90 hours to lose 60 dB).
             constexpr double ceiling = 1.0 - 1.0e-6;
+            constexpr double ln1000  = 6.907755278982137;   // 60 dB, as a natural log
             const double lossScale = 1.0 - (double) freeze;
             const double decay = std::max ((double) decaySeconds, 1.0e-3);
             const double bassDecay = decay * std::max ((double) bass, 1.0e-3);
+            const double midRate = -ln1000 * lossScale / decay;       // per second of pass
+            const double lowRate = -ln1000 * lossScale / bassDecay;
+            const double dampCos = ReverbSpaces::dampCosine ((double) dampHz, sampleRate);
             for (size_t i = 0; i < (size_t) numLines; ++i)
             {
-                const double mid = std::min (ceiling, std::pow (10.0, -3.0 * passSeconds[i] / decay * lossScale));
-                const double low = std::min (ceiling, std::pow (10.0, -3.0 * passSeconds[i] / bassDecay * lossScale));
+                const double mid = std::min (ceiling, std::exp (midRate * passSeconds[i]));
+                const double low = std::min (ceiling, std::exp (lowRate * passSeconds[i]));
                 gains[i]     = (float) mid * matrixNorm;
                 bassShelf[i] = (float) (low / mid - 1.0);
-                dampCoefficient[i] = (float) (1.0 - ReverbSpaces::dampPole (mid, (double) dampHz, sampleRate));
+                dampCoefficient[i] = (float) (1.0 - ReverbSpaces::dampPoleFromCosine (mid, dampCos));
             }
             modulationDepth = baseModulation * ReverbSpaces::modulationScale (decaySeconds);
         }
@@ -456,6 +468,8 @@ namespace ReverbDetail
             std::array<float, (size_t) numLines> damped {};
         };
         State state;
+
+        std::array<float, 4> lossInputs { -1.0f, -1.0f, -1.0f, -1.0f };   // setLoss's last decay, bass, damp, freeze
 
         float bassCoefficient = 0.05f;
         float baseModulation  = 0.0f;

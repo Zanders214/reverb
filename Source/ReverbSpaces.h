@@ -213,15 +213,27 @@ namespace ReverbSpaces
     /** DAMP's lowpass in a line (one pole, unity at DC: y += (1 - p)(x - y)): its
         pole p, for a gain of `gain` at `hz`. Given the line's own gain per pass,
         the tail's decay time halves at `hz` (zita-rev1's damping filter). A gain
-        of 1 (FREEZE) is no damping at all: p = 0. */
-    inline double dampPole (double gain, double hz, double sampleRate) noexcept
+        of 1 (FREEZE) is no damping at all: p = 0. Takes cos(2 pi hz / rate)
+        (dampCosine), so a tank works it out once for all its lines. */
+    inline double dampPoleFromCosine (double gain, double cosine) noexcept
     {
         const double g2 = gain * gain;
         if (1.0 - g2 < 1.0e-12)
             return 0.0;
-        const double c = hz < 0.49 * sampleRate ? std::cos (2.0 * 3.14159265358979323846 * hz / sampleRate) : -1.0;
-        const double m = (1.0 - g2 * c) / (1.0 - g2);
+        const double m = (1.0 - g2 * cosine) / (1.0 - g2);
         return m - std::sqrt (std::max (0.0, m * m - 1.0));
+    }
+
+    /** cos(2 pi hz / rate), dampPoleFromCosine's second argument: -1 at Nyquist. */
+    inline double dampCosine (double hz, double sampleRate) noexcept
+    {
+        return hz < 0.49 * sampleRate ? std::cos (2.0 * 3.14159265358979323846 * hz / sampleRate) : -1.0;
+    }
+
+    /** The same pole from `hz` itself. */
+    inline double dampPole (double gain, double hz, double sampleRate) noexcept
+    {
+        return dampPoleFromCosine (gain, dampCosine (hz, sampleRate));
     }
 
     /** A one-pole lowpass's coefficient for a cutoff of `hz` at `sampleRate`. */
