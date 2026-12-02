@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796169516272,
+  "lastUpdate": 1796172455200,
   "repoUrl": "https://github.com/Zanders214/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -233,6 +233,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.26,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b454edf329419129f85d047fa2be0697678f3850",
+          "message": "Merge pull request #9 from Zanders214/fix/windows-menu-test\n\nFix the menu item test on Windows",
+          "timestamp": "2026-12-02T01:45:41+01:00",
+          "tree_id": "c6bcd1741bddaf6d6bd701e65bce1aa0d4eeaa57",
+          "url": "https://github.com/Zanders214/reverb/commit/b454edf329419129f85d047fa2be0697678f3850"
+        },
+        "date": 1796172454601,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 23307.933,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.219,
             "unit": "%"
           }
         ]
