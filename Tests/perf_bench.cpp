@@ -4,6 +4,11 @@
 // a github-action-benchmark "customSmallerIsBetter" JSON file so the perf workflow
 // can chart the trend and alert on regressions. The headline metric is the
 // "DSP load %" = ns_per_block / (blockSize / sampleRate); < 100% = real-time capable.
+//
+// `perf_bench --blocks N` instead processes N blocks and exits, timing nothing, for
+// counting instructions under valgrind: CI runs it at two lengths and takes the
+// difference, so the setup cancels out and what's left is the reverb's own work
+// per block, the same on whichever runner the run gets.
 
 #define ANKERL_NANOBENCH_IMPLEMENT
 #include <nanobench.h>
@@ -12,6 +17,8 @@
 #include "PluginProcessor.h"
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 int main (int argc, char** argv)
 {
@@ -36,14 +43,28 @@ int main (int argc, char** argv)
         sine[(size_t) n] = 0.25f * (float) std::sin (2.0 * juce::MathConstants<double>::pi
                                                      * 220.0 * n / sr);
 
-    ankerl::nanobench::Bench bench;
-    bench.title ("DSP @48k/512").unit ("block").warmup (20).minEpochIterations (200);
-    bench.run ("processBlock", [&]
+    const auto processOne = [&]
     {
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
             buffer.copyFrom (ch, 0, sine.data(), bs);
         juce::MidiBuffer midi;
         proc.processBlock (buffer, midi);
+    };
+
+    if (argc > 2 && std::strcmp (argv[1], "--blocks") == 0)
+    {
+        const int blocks = std::atoi (argv[2]);
+        for (int b = 0; b < blocks; ++b)
+            processOne();
+        std::printf ("processed %d blocks (%g)\n", blocks, (double) buffer.getReadPointer (0)[0]);
+        return 0;
+    }
+
+    ankerl::nanobench::Bench bench;
+    bench.title ("DSP @48k/512").unit ("block").warmup (20).minEpochIterations (200);
+    bench.run ("processBlock", [&]
+    {
+        processOne();
         ankerl::nanobench::doNotOptimizeAway (buffer.getReadPointer (0)[0]);
     });
 
