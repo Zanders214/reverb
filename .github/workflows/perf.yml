@@ -100,6 +100,8 @@ jobs:
         with:
           name: ZandersReverb DSP instructions
           tool: customSmallerIsBetter
+          # a manual run looks its commit up by this; by branch name, the API can fail to find it
+          ref: ${{ github.sha }}
           output-file-path: bench_instructions.json
           github-token: ${{ secrets.GITHUB_TOKEN }}
           gh-pages-branch: gh-pages
@@ -121,6 +123,8 @@ jobs:
         with:
           name: ZandersReverb DSP
           tool: customSmallerIsBetter
+          # a manual run looks its commit up by this; by branch name, the API can fail to find it
+          ref: ${{ github.sha }}
           output-file-path: bench_result.json
           github-token: ${{ secrets.GITHUB_TOKEN }}
           gh-pages-branch: gh-pages
