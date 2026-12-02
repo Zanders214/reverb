@@ -902,6 +902,7 @@ void testPanelAndControls()
 
 // With REVERB_SNAPSHOT_DIR set, writes the face in both themes (playing, at
 // 2x) as PNGs there, to look at the design without opening a host.
+// REVERB_SNAPSHOT_DECAY (seconds) and REVERB_SNAPSHOT_FREEZE=1 set those for it.
 void writeSnapshots()
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("REVERB_SNAPSHOT_DIR", {});
@@ -910,7 +911,8 @@ void writeSnapshots()
 
     ReverbAudioProcessor p;
     p.prepareToPlay (48000.0, 512);
-    setParam (p, ParamID::decay, 3.0f);
+    setParam (p, ParamID::decay, juce::SystemStats::getEnvironmentVariable ("REVERB_SNAPSHOT_DECAY", "3").getFloatValue());
+    setParam (p, ParamID::freeze, juce::SystemStats::getEnvironmentVariable ("REVERB_SNAPSHOT_FREEZE", "0").getFloatValue());
     setParam (p, ParamID::preDelay, 40.0f);
     setParam (p, ParamID::mix, 0.5f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());

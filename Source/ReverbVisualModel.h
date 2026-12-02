@@ -13,8 +13,9 @@
     framework-free.
 
     The tank is a steel plate on springs behind glass, as in a plate reverb.
-    The damper slides over it: DECAY pulls it away (a longer tail), so at the
-    shortest DECAY it covers most of the plate and at the longest none. Above
+    The damper unrolls over it from the right: DECAY rolls it up (a longer
+    tail), so at the shortest DECAY it covers most of the plate and at the
+    longest none. Above
     the plate a row of 24 red LEDs shows what the plate is ringing with now,
     lowest band on the left: the reverb's own sound in 24 bands from 20 Hz to
     20 kHz, tilted 3 dB an octave about 1 kHz, as analysers do, so a sound with
