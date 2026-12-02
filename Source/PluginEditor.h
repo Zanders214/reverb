@@ -47,6 +47,16 @@ public:
     static constexpr float designWidth  = Reverb::Face::designWidth;
     static constexpr float designHeight = Reverb::Face::designHeight;
 
+    /** The IR key's menu: load a file, the space's own reflections, and the file
+        loaded (if any), greyed out. */
+    juce::PopupMenu responseMenu() const;
+    /** Acts on the menu's choice (0: closed, choosing nothing). */
+    void responseChosen (int chosen);
+
+    static constexpr int loadResponseItem   = 1;
+    static constexpr int spaceResponseItem  = 2;
+    static constexpr int loadedResponseItem = 3;
+
 private:
     void timerCallback() override;
     void themeChanged() override;

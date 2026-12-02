@@ -216,27 +216,36 @@ void ReverbAudioProcessorEditor::showResponse()
     responseKey.setTooltip (loaded ? juce::String (kResponseTip) + "\n\nLoaded: " + file.getFullPathName() : juce::String (kResponseTip));
 }
 
-void ReverbAudioProcessorEditor::openResponseMenu()
+juce::PopupMenu ReverbAudioProcessorEditor::responseMenu() const
 {
-    const bool loaded = processorRef.getEarlyResponse() != juce::File();
+    const auto file = processorRef.getEarlyResponse();
+    const bool loaded = file != juce::File();
     juce::PopupMenu menu;
     menu.addSectionHeader ("EARLY REFLECTIONS");
-    menu.addItem (1, "Load an impulse response...");
-    menu.addItem (2, "The space's own", true, ! loaded);
+    menu.addItem (loadResponseItem, "Load an impulse response...");
+    menu.addItem (spaceResponseItem, "The space's own", true, ! loaded);
     if (loaded)
-        menu.addItem (3, processorRef.getEarlyResponse().getFileName(), false, true);
+        menu.addItem (loadedResponseItem, file.getFileName(), false, true);
+    return menu;
+}
 
-    ReverbLookAndFeel::showMenu (menu, responseKey, [safe = juce::Component::SafePointer (this)] (int chosen)
+void ReverbAudioProcessorEditor::responseChosen (int chosen)
+{
+    if (chosen == loadResponseItem)
+        chooseResponseFile();
+    else if (chosen == spaceResponseItem)
     {
-        if (safe == nullptr)
-            return;
-        if (chosen == 1)
-            safe->chooseResponseFile();
-        else if (chosen == 2)
-        {
-            safe->processorRef.clearEarlyResponse();
-            safe->showResponse();
-        }
+        processorRef.clearEarlyResponse();
+        showResponse();
+    }
+}
+
+void ReverbAudioProcessorEditor::openResponseMenu()
+{
+    ReverbLookAndFeel::showMenu (responseMenu(), responseKey, [safe = juce::Component::SafePointer (this)] (int chosen)
+    {
+        if (safe != nullptr)
+            safe->responseChosen (chosen);
     });
 }
 

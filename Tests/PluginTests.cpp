@@ -353,27 +353,39 @@ void testEarlyResponse()
     };
     check (keyShows (true, "IR REVERB"), "the IR key is lit, and names it");
     {
-        // Its menu opens from the key (and closes again, choosing nothing). A menu
-        // opens only from a key that is on screen; a window on screen is tested on
-        // the Mac only, since a headless X server (Linux CI) can't take one.
+        // Its menu: load, the space's own (unticked), and the file, ticked and greyed.
         std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        auto* reverbEditor = dynamic_cast<ReverbAudioProcessorEditor*> (editor.get());
+        std::vector<std::pair<int, bool>> items;   // id, ticked
+        bool fileGreyed = false;
+        const auto menu = reverbEditor != nullptr ? reverbEditor->responseMenu() : juce::PopupMenu();
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            if (const auto& item = it.getItem(); item.itemID != 0)
+            {
+                items.emplace_back (item.itemID, item.isTicked);
+                if (item.itemID == ReverbAudioProcessorEditor::loadedResponseItem)
+                    fileGreyed = ! item.isEnabled && item.text == file.getFileName();
+            }
+        check (items == std::vector<std::pair<int, bool>> { { 1, false }, { 2, false }, { 3, true } } && fileGreyed,
+               "its menu offers a file, the space's own, and names the file loaded");
+
+        if (reverbEditor != nullptr)
+            reverbEditor->responseChosen (0);
+        check (p.getEarlyResponse() == file, "closing the menu changes nothing");
+
        #if JUCE_MAC
+        // And it opens from the key, on screen. Only on the Mac: a menu is a window
+        // of its own, which a headless X server (Linux CI) can't take.
         editor->setVisible (true);
         editor->addToDesktop (0);
-       #endif
         if (auto* key = dynamic_cast<juce::TextButton*> (findById (*editor, "response")))
             key->onClick();
         pumpMessages (100);
-        const bool dismissed = juce::PopupMenu::dismissAllActiveMenus();
+        const bool open = juce::PopupMenu::dismissAllActiveMenus();
         pumpMessages (50);
-       #if JUCE_MAC
         editor->removeFromDesktop();
-        const bool open = dismissed;
-       #else
-        juce::ignoreUnused (dismissed);
-        const bool open = true;
-       #endif
         check (open && p.getEarlyResponse() == file, "its menu opens from the key, and closing it changes nothing");
+       #endif
     }
 
     juce::MemoryBlock saved;
@@ -383,8 +395,16 @@ void testEarlyResponse()
     check (restored.getEarlyResponse() == file, "it comes back with the project, by its file");
 
     const auto preset = p.getPresets().capture();
-    p.clearEarlyResponse();
-    check (p.getEarlyResponse() == juce::File() && keyShows (false, "IR OFF"), "clearing it goes back to the space's own");
+    {
+        // Choosing "The space's own" from its menu clears it, and the key says so at once.
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        if (auto* reverbEditor = dynamic_cast<ReverbAudioProcessorEditor*> (editor.get()))
+            reverbEditor->responseChosen (ReverbAudioProcessorEditor::spaceResponseItem);
+        const auto* key = dynamic_cast<juce::TextButton*> (findById (*editor, "response"));
+        check (p.getEarlyResponse() == juce::File() && key != nullptr && ! key->getToggleState()
+                   && key->getButtonText().startsWith ("IR OFF") && keyShows (false, "IR OFF"),
+               "the space's own, from its menu, clears it");
+    }
     check (p.getPresets().apply (preset) && p.getEarlyResponse() == file, "a preset brings it back");
     auto without = preset.createCopy();
     without.removeProperty (ReverbAudioProcessor::earlyResponseKey, nullptr);
