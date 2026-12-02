@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796205819696,
+  "lastUpdate": 1796205822173,
   "repoUrl": "https://github.com/ZandersAudio/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -333,6 +333,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 1.251,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4b9b07b5fa10feafbda05db22e333ca4d86a4b54",
+          "message": "Merge pull request #12 from ZandersAudio/ci/steadier-benchmark\n\nCI: look the benchmarked commit up by its SHA",
+          "timestamp": "2026-12-02T11:00:11+01:00",
+          "tree_id": "566c60ccdf5798824f1ec006a4d3b19d5a0a27e7",
+          "url": "https://github.com/ZandersAudio/reverb/commit/4b9b07b5fa10feafbda05db22e333ca4d86a4b54"
+        },
+        "date": 1796205821631,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 159835.976,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 1.498,
             "unit": "%"
           }
         ]
