@@ -152,6 +152,11 @@ void testProcessorBasics()
              && approx (param (p, ParamID::output), 0.0f, 1.0e-4f),
            "WIDTH 100%, MIX 30%, OUTPUT 0 dB");
     check (param (p, ParamID::freeze) < 0.5f, "FREEZE off");
+    check (approx (param (p, ParamID::bass), 1.0f, 1.0e-4f) && approx (param (p, ParamID::early), 0.5f, 1.0e-6f),
+           "BASS 1 x (the lows ring as long as the mids), EARLY 50% (the space's own balance)");
+    auto* bass = p.getState().getParameter (ParamID::bass);
+    check (bass->getText (bass->getDefaultValue(), 64) == "1.00x" && approx (bass->getDefaultValue(), 0.5f, 1.0e-3f),
+           "BASS shows its multiple, 1 x at the middle of the dial");
 
     auto* decay = p.getState().getParameter (ParamID::decay);
     check (decay->getText (1.0f, 64) == "20.0 s" && decay->getText (decay->getDefaultValue(), 64) == "2.00 s",
@@ -241,6 +246,8 @@ void testStateRoundTrip()
     setParam (a, ParamID::preDelay, 80.0f);
     setParam (a, ParamID::lowCut, 300.0f);
     setParam (a, ParamID::damp, 4000.0f);
+    setParam (a, ParamID::bass, 2.0f);
+    setParam (a, ParamID::early, 0.8f);
     setParam (a, ParamID::width, 0.4f);
     setParam (a, ParamID::mix, 0.7f);
     setParam (a, ParamID::output, -3.0f);
@@ -255,12 +262,170 @@ void testStateRoundTrip()
              && approx (param (b, ParamID::preDelay), 80.0f, 1.0e-3f) && approx (param (b, ParamID::lowCut), 300.0f, 0.01f)
              && approx (param (b, ParamID::damp), 4000.0f, 0.1f) && approx (param (b, ParamID::width), 0.4f, 1.0e-4f)
              && approx (param (b, ParamID::mix), 0.7f, 1.0e-4f) && approx (param (b, ParamID::output), -3.0f, 0.05f)
-             && param (b, ParamID::freeze) >= 0.5f,
+             && param (b, ParamID::freeze) >= 0.5f && approx (param (b, ParamID::bass), 2.0f, 0.01f)
+             && approx (param (b, ParamID::early), 0.8f, 1.0e-4f),
            "every setting comes back with the project");
 
     const char junk[] = "not a reverb state";
     b.setStateInformation (junk, (int) sizeof (junk));
     check (approx (param (b, ParamID::decay), 6.5f, 1.0e-3f), "a state that isn't Reverb's is ignored");
+}
+
+// ---- A recorded room's first moments ------------------------------------------------
+/** A stereo impulse response: 50 ms of silence, then a decaying burst. */
+juce::AudioBuffer<float> recordedRoom (double rate, double seconds = 1.0)
+{
+    juce::AudioBuffer<float> ir (2, (int) (rate * seconds));
+    ir.clear();
+    juce::Random random (3);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = (int) (0.05 * rate); i < ir.getNumSamples(); ++i)
+            ir.setSample (ch, i, (random.nextFloat() - 0.5f) * std::exp (-6.9f * (float) (i / rate)));
+    return ir;
+}
+
+juce::File writeWav (const juce::AudioBuffer<float>& audio, double rate, const juce::String& name)
+{
+    auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (name);
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+    std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (stream.get(), rate, (unsigned) audio.getNumChannels(), 24, {}, 0));
+    if (writer != nullptr)
+    {
+        stream.release();   // the writer owns it now
+        writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+    }
+    return file;
+}
+
+void testEarlyResponse()
+{
+    std::printf ("Impulse response (IR):\n");
+    constexpr double rate = 44100.0;
+
+    const auto head = ReverbAudioProcessor::earlyResponseHead (recordedRoom (rate), rate);
+    double energy = 0.0;
+    for (int ch = 0; ch < head.getNumChannels(); ++ch)
+        for (int i = 0; i < head.getNumSamples(); ++i)
+            energy += (double) head.getSample (ch, i) * head.getSample (ch, i);
+    const int fade = (int) std::lround (ReverbAudioProcessor::earlyResponseFadeSeconds * rate);
+    check (head.getNumChannels() == 2 && head.getNumSamples() == (int) std::lround (ReverbAudioProcessor::earlyResponseSeconds * rate),
+           "its first 100 ms are used, both channels");
+    check (head.getMagnitude (0, (int) (0.0004 * rate)) < 1.0e-6f && head.getMagnitude ((int) (0.0006 * rate), (int) (0.002 * rate)) > 0.0f,
+           "from just before the sound starts (the silence ahead of it is skipped)");
+    check (approx ((float) energy, 2.0f, 1.0e-3f), "with an energy of 1 a channel, like the spaces' own reflections");
+    check (head.getMagnitude (head.getNumSamples() - 2, 2) < 0.01f * head.getMagnitude (0, head.getNumSamples() - fade),
+           "fading out at the end, as the tank's tail takes over");
+    juce::AudioBuffer<float> silent (1, 1000);
+    silent.clear();
+    check (ReverbAudioProcessor::earlyResponseHead (silent, rate).getNumSamples() == 0, "a silent one gives nothing");
+
+    ReverbAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    const auto file = writeWav (recordedRoom (rate), rate, "reverb-test-room.wav");
+    check (p.loadEarlyResponse (file).isEmpty() && p.getEarlyResponse() == file, "a WAV file loads");
+
+    // It plays: with it, the first reflection comes 0.5 ms after the sound (as the
+    // file has it), not with ROOM's first at 1.3 ms.
+    setParam (p, ParamID::mix, 1.0f);
+    setParam (p, ParamID::preDelay, 0.0f);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < 100; ++i)
+    {
+        juce::AudioBuffer<float> silence (2, 512);
+        silence.clear();
+        p.processBlock (silence, midi);
+        juce::Thread::sleep (5);
+    }
+    juce::AudioBuffer<float> click (2, 512);
+    click.clear();
+    click.setSample (0, 0, 1.0f);
+    click.setSample (1, 0, 1.0f);
+    p.processBlock (click, midi);
+    check (click.getMagnitude (0, 60) > 1.0e-3f, "and the sound comes back through it at once");
+
+    const auto keyShows = [&p] (bool lit, const juce::String& start)
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        const auto* key = dynamic_cast<juce::TextButton*> (findById (*editor, "response"));
+        return key != nullptr && key->getToggleState() == lit && key->getButtonText().startsWith (start);
+    };
+    check (keyShows (true, "IR REVERB"), "the IR key is lit, and names it");
+    {
+        // Its menu: load, the space's own (unticked), and the file, ticked and greyed.
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        auto* reverbEditor = dynamic_cast<ReverbAudioProcessorEditor*> (editor.get());
+        std::vector<std::pair<int, bool>> items;   // id, ticked
+        bool fileGreyed = false;
+        const auto menu = reverbEditor != nullptr ? reverbEditor->responseMenu() : juce::PopupMenu();
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+            if (const auto& item = it.getItem(); item.itemID != 0)
+            {
+                items.emplace_back (item.itemID, item.isTicked);
+                if (item.itemID == ReverbAudioProcessorEditor::loadedResponseItem)
+                    fileGreyed = ! item.isEnabled && item.text == file.getFileName();
+            }
+        check (items == std::vector<std::pair<int, bool>> { { 1, false }, { 2, false }, { 3, true } } && fileGreyed,
+               "its menu offers a file, the space's own, and names the file loaded");
+
+        if (reverbEditor != nullptr)
+            reverbEditor->responseChosen (0);
+        check (p.getEarlyResponse() == file, "closing the menu changes nothing");
+
+       #if JUCE_MAC
+        // And it opens from the key, on screen. Only on the Mac: a menu is a window
+        // of its own, which a headless X server (Linux CI) can't take.
+        editor->setVisible (true);
+        editor->addToDesktop (0);
+        if (auto* key = dynamic_cast<juce::TextButton*> (findById (*editor, "response")))
+            key->onClick();
+        pumpMessages (100);
+        const bool open = juce::PopupMenu::dismissAllActiveMenus();
+        pumpMessages (50);
+        editor->removeFromDesktop();
+        check (open && p.getEarlyResponse() == file, "its menu opens from the key, and closing it changes nothing");
+       #endif
+    }
+
+    juce::MemoryBlock saved;
+    p.getStateInformation (saved);
+    ReverbAudioProcessor restored;
+    restored.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (restored.getEarlyResponse() == file, "it comes back with the project, by its file");
+
+    const auto preset = p.getPresets().capture();
+    {
+        // Choosing "The space's own" from its menu clears it, and the key says so at once.
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        if (auto* reverbEditor = dynamic_cast<ReverbAudioProcessorEditor*> (editor.get()))
+            reverbEditor->responseChosen (ReverbAudioProcessorEditor::spaceResponseItem);
+        const auto* key = dynamic_cast<juce::TextButton*> (findById (*editor, "response"));
+        check (p.getEarlyResponse() == juce::File() && key != nullptr && ! key->getToggleState()
+                   && key->getButtonText().startsWith ("IR OFF") && keyShows (false, "IR OFF"),
+               "the space's own, from its menu, clears it");
+    }
+    check (p.getPresets().apply (preset) && p.getEarlyResponse() == file, "a preset brings it back");
+    auto without = preset.createCopy();
+    without.removeProperty (ReverbAudioProcessor::earlyResponseKey, nullptr);
+    check (p.getPresets().apply (without) && p.getEarlyResponse() == juce::File(),
+           "and a preset without one clears it");
+
+    const auto notAudio = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("reverb-test-not-audio.wav");
+    notAudio.replaceWithText ("not audio");
+    check (p.loadEarlyResponse (notAudio).isNotEmpty() && p.getEarlyResponse() == juce::File(), "a file that isn't audio is refused");
+    const auto silentFile = writeWav (silent, rate, "reverb-test-silent.wav");
+    check (p.loadEarlyResponse (silentFile).isNotEmpty(), "and so is a silent one");
+
+    // A project whose file has gone uses the space's own reflections.
+    file.deleteFile();
+    ReverbAudioProcessor moved;
+    moved.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (moved.getEarlyResponse() == juce::File(), "a project whose file has gone falls back to the space's own");
+
+    notAudio.deleteFile();
+    silentFile.deleteFile();
+    p.releaseResources();
 }
 
 // ---- Editor -------------------------------------------------------------------
@@ -271,7 +436,7 @@ void testEditor()
     p.prepareToPlay (48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
 
-    check (editor->getWidth() == 820 && editor->getHeight() == 518, "the face is 820 x 518 at 1x");
+    check (editor->getWidth() == 820 && editor->getHeight() == 575, "the face is 820 x 575 at 1x");
     check (editor->isResizable(), "and resizable");
 
     for (const auto mode : { Zanders::ThemeMode::light, Zanders::ThemeMode::dark })
@@ -279,9 +444,9 @@ void testEditor()
         Zanders::ThemeManager::get().setMode (mode);
         const auto name = std::string (mode == Zanders::ThemeMode::light ? "light" : "dark");
         check (hasDetail (render (*editor)), "the " + name + " face renders at 1x");
-        editor->setSize (1640, 1036);
+        editor->setSize (1640, 1150);
         check (hasDetail (render (*editor)), "the " + name + " face renders at 2x");
-        editor->setSize (820, 518);
+        editor->setSize (820, 575);
     }
     const auto dark = render (*editor);
     Zanders::ThemeManager::get().setMode (Zanders::ThemeMode::light);
@@ -332,28 +497,41 @@ void testEditor()
         pumpUntil ([&] { return param (p, ParamID::freeze) < 0.5f; });
     }
 
-    // Six equal knobs, and they move their parameters.
+    // Eight equal knobs, and they move their parameters: six in a row along the
+    // bottom, BASS and DAMP either side of DECAY's lever.
     int knobs = 0;
     std::set<int> sizes;
-    for (const auto* id : { ParamID::preDelay, ParamID::lowCut, ParamID::damp, ParamID::width, ParamID::mix, ParamID::output })
+    std::set<int> rowTops;
+    for (const auto* id : { ParamID::preDelay, ParamID::lowCut, ParamID::early, ParamID::width, ParamID::mix, ParamID::output,
+                            ParamID::bass, ParamID::damp })
         if (auto* knob = dynamic_cast<juce::Slider*> (findById (*editor, id)))
         {
             knobs += knob->getSliderStyle() == juce::Slider::RotaryVerticalDrag ? 1 : 0;
             sizes.insert (knob->getWidth());
+            rowTops.insert (knob->getY());
         }
-    check (knobs == 6 && sizes.size() == 1, "there are six knobs, all the same size");
+    check (knobs == 8 && sizes.size() == 1 && rowTops.size() == 2, "there are eight knobs, all the same size, in two rows");
 
-    // DECAY is the lever under the tank, the full width, its times marked under it.
+    // DECAY is the lever under the tank, its times marked under it, between BASS and DAMP.
     auto* lever = dynamic_cast<DecayLever*> (findById (*editor, ParamID::decay));
-    check (lever != nullptr && lever->getSliderStyle() == juce::Slider::LinearHorizontal && lever->getWidth() == 768,
+    check (lever != nullptr && lever->getSliderStyle() == juce::Slider::LinearHorizontal && lever->getWidth() == 522,
            "DECAY is a lever across the face");
+    {
+        const auto* bassKnob = findById (*editor, ParamID::bass);
+        const auto* dampKnob = findById (*editor, ParamID::damp);
+        check (lever != nullptr && bassKnob != nullptr && dampKnob != nullptr
+                   && bassKnob->getRight() < lever->getX() && dampKnob->getX() > lever->getRight()
+                   && bassKnob->getBounds().getCentreY() == dampKnob->getBounds().getCentreY()
+                   && std::abs (bassKnob->getBounds().getCentreY() - lever->getBounds().getCentreY()) <= 1,
+               "BASS (the lows) on the lever's left, DAMP (the highs) on its right, level with it");
+    }
     if (lever != nullptr)
     {
         lever->setValue (6.0, juce::sendNotificationSync);
         check (approx (param (p, ParamID::decay), 6.0f, 0.01f), "moving it sets DECAY");
-        check (approx (lever->markX (0.2f), 9.0f, 0.5f) && approx (lever->markX (20.0f), 759.0f, 0.5f),
+        check (approx (lever->markX (0.2f), 9.0f, 0.5f) && approx (lever->markX (20.0f), 513.0f, 0.5f),
                "its cap travels the whole groove, less half the cap at each end");
-        check (approx (lever->markX (2.0f), 9.0f + 750.0f * 0.5f, 1.0f), "2 s is halfway, as DECAY's knob had it");
+        check (approx (lever->markX (2.0f), 9.0f + 504.0f * 0.5f, 1.0f), "2 s is halfway, as DECAY's knob had it");
         const float y = (float) lever->getHeight() - 6.0f;
         check (lever->markAt ({ lever->markX (5.0f) + 10.0f, y }) == 5.0f && lever->markAt ({ lever->markX (0.5f), y }) == 0.5f,
                "a click on a time's label picks it");
@@ -581,7 +759,7 @@ void testPresetWindow()
     auto& panel = window->openPanel();
     check (panel.isVisible() && editor->getIndexOfChildComponent (&panel) >= 0, "the name opens the presets panel over the face");
     check (hasDetail (render (*editor)), "which renders");
-    for (const auto size : { juce::Point (820, 518), juce::Point (1640, 1036) })
+    for (const auto size : { juce::Point (820, 575), juce::Point (1640, 1150) })
     {
         editor->setSize (size.x, size.y);
         panel.setBounds (editor->getLocalBounds());
@@ -590,7 +768,7 @@ void testPresetWindow()
             onFace = onFace && editor->getLocalBounds().toFloat().contains (panel.keyBounds ((PresetPanel::Key) k));
         check (onFace, "the panel and all its keys fit on the face at " + std::to_string (size.x) + " px");
     }
-    editor->setSize (820, 518);
+    editor->setSize (820, 575);
     window->closePanel();
     check (window->getPanel() == nullptr, "and closes");
 
@@ -684,7 +862,7 @@ void testPanelAndControls()
     // use the editor's look, so it goes before the editor does.
     {
         PresetPrompt bare ("TITLE", "OK", 0.0f, editor->getLookAndFeel());
-        bare.setSize (820, 518);
+        bare.setSize (820, 575);
         check (hasDetail (render (bare)), "a prompt with nothing in it still renders");
     }
 
@@ -736,7 +914,7 @@ void writeSnapshots()
     setParam (p, ParamID::preDelay, 40.0f);
     setParam (p, ParamID::mix, 0.5f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-    editor->setSize (1640, 1036);
+    editor->setSize (1640, 1150);
 
     // A burst of noise, then a second and a bit of silence through the real
     // callback, letting the editor's timer take it in as it goes: the tail is
@@ -778,6 +956,7 @@ int main()
     testBusLayouts();
     testProcessing();
     testStateRoundTrip();
+    testEarlyResponse();
     testEditor();
     testLevelStripAndMeter();
     testPresets();

@@ -18,26 +18,39 @@ namespace
 
     float paramValue (const ReverbAudioProcessor& p, const char* id) { return p.getState().getRawParameterValue (id)->load(); }
 
-    // The knobs, in layout order: PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT.
+    // The knobs: the bottom row (PRE-DELAY, LOW CUT, EARLY, WIDTH, MIX, OUTPUT),
+    // then the two beside DECAY's lever (BASS, DAMP).
     struct KnobSpec
     {
         const char* id;
         const char* name;
         const char* tooltip;
     };
-    constexpr std::array<KnobSpec, 6> kKnobs
+    constexpr std::array<KnobSpec, 8> kKnobs
     {{
         { ParamID::preDelay, "PRE-DELAY", "How long after the sound the reverb starts: 0 to 250 ms. A gap keeps the sound clear of its tail." },
         { ParamID::lowCut,   "LOW CUT",   "Keeps the lows out of the reverb, below 20 Hz to 1 kHz, so it doesn't muddy the mix." },
-        { ParamID::damp,     "DAMP",      "Where the reverb's highs fade faster than the rest, 1 to 20 kHz: lower is darker, like a softer room." },
+        { ParamID::early,    "EARLY",     "The early reflections: the first echoes off the space's walls, before the tail. 50% is the space's own "
+                                          "balance, 0% the tail alone. PLATE has none (unless an impulse response is loaded: IR)." },
         { ParamID::width,    "WIDTH",     "How wide the reverb is: 0% mono, 100% fully stereo." },
         { ParamID::mix,      "MIX",       "How much reverb: the dry sound stays at full level up to 50%, the reverb is at full level from 50%." },
         { ParamID::output,   "OUTPUT",    "The level out of Reverb, in dB." },
+        { ParamID::bass,     "BASS",      "How long the lows ring, as a multiple of DECAY: 0.25 to 4 x. Above 1 x a warmer, bigger room; "
+                                          "below, a tighter one. Double-click: 1 x." },
+        { ParamID::damp,     "DAMP",      "Where the tail's decay time has halved, 1 to 20 kHz, the highs above dying faster still: "
+                                          "lower is darker, like a softer room." },
     }};
+    static_assert (kKnobs.size() == 8);
 
     constexpr float kKnobSize = 72.0f;
     constexpr float kKnobGap  = 18.0f;
     constexpr float kColumn   = 96.0f;   // the SPACE keys' column, and FREEZE's
+    constexpr float kResponseWidth = 150.0f;   // the IR key, in the header
+    constexpr float kLabelsHeight  = 27.0f;    // a knob's name and value under it
+
+    constexpr const char* kResponseTip = "IR: a recorded room's first moments as the early reflections. Load an impulse response "
+                                         "(WAV, AIFF or FLAC): its first 100 ms take over from the space's own reflections, and the tank "
+                                         "carries the tail on. EARLY sets its level.";
 
     constexpr const char* kDecayTip = "DECAY: how long the reverb takes to die away (by 60 dB), 0.2 to 20 seconds. "
                                       "Click a time under the lever to jump to it. Double-click: back to 2 s.";
@@ -120,6 +133,14 @@ ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
     addAndMakeVisible (freezeKey);
     attachments.freeze = std::make_unique<ButtonAttachment> (state, ParamID::freeze, freezeKey);
 
+    // --- IR key: a recorded room's first moments ---------------------------------------
+    responseKey.setComponentID ("response");
+    responseKey.setTooltip (kResponseTip);
+    responseKey.setPaintingIsUnclipped (true);
+    responseKey.onClick = [this] { openResponseMenu(); };
+    addAndMakeVisible (responseKey);
+    showResponse();
+
     // --- Meters, preset window and theme switch -------------------------------------
     levels.setStacked (true);
     addAndMakeVisible (levels);
@@ -180,6 +201,72 @@ void ReverbAudioProcessorEditor::showSpace()
     repaint();   // the lamps' glow reaches past the keys
 }
 
+void ReverbAudioProcessorEditor::showResponse()
+{
+    const auto file = processorRef.getEarlyResponse();
+    if (file == shown.response)
+        return;
+
+    shown.response = file;
+    const bool loaded = file != juce::File();
+    responseKey.setToggleState (loaded, juce::dontSendNotification);
+    const juce::String label = loaded ? "IR " + file.getFileNameWithoutExtension().toUpperCase() : juce::String ("IR OFF");
+    responseKey.setButtonText (ReverbLookAndFeel::fitKeyLabel (label, false, (float) responseKey.getWidth(),
+                                                               ReverbLookAndFeel::keyScale (false, (float) juce::jmax (1, responseKey.getHeight()))));
+    responseKey.setTooltip (loaded ? juce::String (kResponseTip) + "\n\nLoaded: " + file.getFullPathName() : juce::String (kResponseTip));
+}
+
+juce::PopupMenu ReverbAudioProcessorEditor::responseMenu() const
+{
+    const auto file = processorRef.getEarlyResponse();
+    const bool loaded = file != juce::File();
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("EARLY REFLECTIONS");
+    menu.addItem (loadResponseItem, "Load an impulse response...");
+    menu.addItem (spaceResponseItem, "The space's own", true, ! loaded);
+    if (loaded)
+        menu.addItem (loadedResponseItem, file.getFileName(), false, true);
+    return menu;
+}
+
+void ReverbAudioProcessorEditor::responseChosen (int chosen)
+{
+    if (chosen == loadResponseItem)
+        chooseResponseFile();
+    else if (chosen == spaceResponseItem)
+    {
+        processorRef.clearEarlyResponse();
+        showResponse();
+    }
+}
+
+void ReverbAudioProcessorEditor::openResponseMenu()
+{
+    ReverbLookAndFeel::showMenu (responseMenu(), responseKey, [safe = juce::Component::SafePointer (this)] (int chosen)
+    {
+        if (safe != nullptr)
+            safe->responseChosen (chosen);
+    });
+}
+
+void ReverbAudioProcessorEditor::chooseResponseFile()
+{
+    const auto current = processorRef.getEarlyResponse();
+    responseChooser = std::make_unique<juce::FileChooser> ("Load an impulse response",
+                                                           current != juce::File() ? current.getParentDirectory()
+                                                                                   : juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                           "*.wav;*.aif;*.aiff;*.flac");
+    responseChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
+    {
+        if (safe == nullptr || chooser.getResult() == juce::File())
+            return;
+        if (const auto error = safe->processorRef.loadEarlyResponse (chooser.getResult()); error.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Impulse response", error);
+        safe->showResponse();
+    });
+}
+
 void ReverbAudioProcessorEditor::timerCallback()
 {
     using M = ReverbVisualModel;
@@ -198,6 +285,7 @@ void ReverbAudioProcessorEditor::timerCallback()
     tank.tick (now);
 
     showSpace();
+    showResponse();
     face.presets.refresh();
 
     // DECAY's value and the tank's readout say FROZEN while it's on, and both are
@@ -281,10 +369,12 @@ void ReverbAudioProcessorEditor::paintKnobLabels (juce::Graphics& g, float s) co
     {
         Format::milliseconds (paramValue (processorRef, ParamID::preDelay)),
         Format::hertz (paramValue (processorRef, ParamID::lowCut)),
-        Format::hertz (paramValue (processorRef, ParamID::damp)),
+        Format::percent (paramValue (processorRef, ParamID::early)),
         Format::percent (paramValue (processorRef, ParamID::width)),
         Format::percent (paramValue (processorRef, ParamID::mix)),
         Format::decibels (paramValue (processorRef, ParamID::output)),
+        Format::multiplier (paramValue (processorRef, ParamID::bass)),
+        Format::hertz (paramValue (processorRef, ParamID::damp)),
     };
 
     for (size_t i = 0; i < kKnobs.size(); ++i)
@@ -319,6 +409,10 @@ void ReverbAudioProcessorEditor::resized()
         const auto wordmark = (int) std::ceil (Zanders::Fonts::width (wordmarkFont (s), juce::String (kWordmarkHouse) + kWordmarkName));
         header.removeFromLeft (wordmark + px (14.0f));
         face.presets.setBounds (header.removeFromLeft (px (220.0f)).withSizeKeepingCentre (px (220.0f), px (18.0f)));
+        header.removeFromLeft (px (14.0f));
+        responseKey.setBounds (header.removeFromLeft (px (kResponseWidth)).withSizeKeepingCentre (px (kResponseWidth), px (18.0f)));
+        shown.response = juce::File::getCurrentWorkingDirectory();   // fit its label to the new size
+        showResponse();
     }
 
     // TANK, and the tank, the full width.
@@ -327,17 +421,35 @@ void ReverbAudioProcessorEditor::resized()
     area.removeFromTop (px (6.0f));
     tank.setBounds (area.removeFromTop (px (TankDisplay::designHeight)));
 
-    // DECAY, and its lever.
+    // The SPACE keys' and FREEZE's columns, either side; the knobs between, with
+    // the gaps either side of the dividers alike.
+    const float rowKnobs = (float) numRowKnobs * kKnobSize + (float) (numRowKnobs - 1) * kKnobGap;
+    const float fixed    = 2.0f * kColumn + 2.0f + rowKnobs;
+    const float gap      = ((float) area.getWidth() / s - fixed) / 4.0f;
+    const float knobsX   = kColumn + 1.0f + 2.0f * gap;
+    const auto  knobAt   = [this, px] (size_t i, int x, int y)
+    {
+        knobs[i].setBounds (x, y, px (kKnobSize), px (kKnobSize));
+        layout.knobLabels[i] = juce::Rectangle<int> (x - px (16.0f), y + px (kKnobSize + 4.0f), px (kKnobSize + 32.0f), px (kLabelsHeight));
+    };
+
+    // DECAY: BASS, its lever, DAMP.
     area.removeFromTop (px (14.0f));
     layout.decayHeading = area.removeFromTop (px (14.0f));
     area.removeFromTop (px (6.0f));
-    decayLever.setBounds (area.removeFromTop (px (DecayLever::designHeight)));
+    {
+        const auto decayRow = area.removeFromTop (px (kKnobSize + 4.0f + kLabelsHeight));
+        const auto at = [&decayRow, s] (float x) { return decayRow.getX() + (int) std::round (x * s); };
+        const int inset = px ((kColumn - kKnobSize) * 0.5f);
+        knobAt (numRowKnobs, decayRow.getX() + inset, decayRow.getY());
+        knobAt (numRowKnobs + 1, decayRow.getRight() - inset - px (kKnobSize), decayRow.getY());
+        decayLever.setBounds (at (knobsX), decayRow.getY() + px ((kKnobSize - DecayLever::designHeight) * 0.5f),
+                              px (rowKnobs), px (DecayLever::designHeight));
+    }
 
     // The SPACE keys | six knobs | FREEZE and the meters, spread across.
     area.removeFromTop (px (18.0f));
     auto row = area.removeFromTop (px (104.0f));
-    const float fixed = 2.0f * kColumn + 2.0f + (float) numKnobs * kKnobSize + (float) (numKnobs - 1) * kKnobGap;
-    const float gap   = ((float) row.getWidth() / s - fixed) / 4.0f;
     const auto  at    = [&row, s] (float x) { return row.getX() + (int) std::round (x * s); };
     {
         const int keysH = px (4.0f * 18.0f + 3.0f * 8.0f);
@@ -349,15 +461,9 @@ void ReverbAudioProcessorEditor::resized()
         }
     }
     layout.dividers[0] = { at (kColumn + gap), row.getY(), px (1.0f), row.getHeight() };
-    const float knobsX = kColumn + 1.0f + 2.0f * gap;
-    for (size_t i = 0; i < knobs.size(); ++i)
-    {
-        const int x = at (knobsX + (float) i * (kKnobSize + kKnobGap));
-        knobs[i].setBounds (x, row.getY(), px (kKnobSize), px (kKnobSize));
-        layout.knobLabels[i] = juce::Rectangle<int> (x - px (16.0f), row.getY() + px (kKnobSize + 4.0f),
-                                                     px (kKnobSize + 32.0f), px (27.0f));
-    }
-    const float knobsEnd = knobsX + (float) numKnobs * kKnobSize + (float) (numKnobs - 1) * kKnobGap;
+    for (size_t i = 0; i < (size_t) numRowKnobs; ++i)
+        knobAt (i, at (knobsX + (float) i * (kKnobSize + kKnobGap)), row.getY());
+    const float knobsEnd = knobsX + rowKnobs;
     layout.dividers[1] = { at (knobsEnd + gap), row.getY(), px (1.0f), row.getHeight() };
     {
         const int columnX = row.getRight() - px (kColumn);

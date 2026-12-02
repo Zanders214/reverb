@@ -15,17 +15,19 @@
     ReverbAudioProcessorEditor, in the Zanders Plugins Designs rack look: the
     open tank.
 
-    A brushed-metal faceplate (light) or black anodised one (dark), 820 x 518
+    A brushed-metal faceplate (light) or black anodised one (dark), 820 x 575
     at 1x, top to bottom:
 
-      1. the header: wordmark, preset window and the theme switch;
+      1. the header: wordmark, preset window, the IR key (a recorded room's
+         first moments as the early reflections) and the theme switch;
       2. TANK, with a readout of the space, the damper and the decay time, over
          the tank: a steel plate on springs behind glass that rings with the
          reverb's sound, with the damper over it (TankDisplay);
       3. DECAY as a long lever under it, its times marked: pull the damper away
-         for a longer tail (DecayLever);
+         for a longer tail (DecayLever); BASS on its left (the lows' decay time,
+         as a multiple of it) and DAMP on its right (where the highs' has halved);
       4. the four SPACE keys (ROOM, HALL, PLATE, CHAMBER) in a column; six equal
-         knobs with their names and values under them (PRE-DELAY, LOW CUT, DAMP,
+         knobs with their names and values under them (PRE-DELAY, LOW CUT, EARLY,
          WIDTH, MIX, OUTPUT); and FREEZE over the IN, TAIL and OUT meters.
 
     Everything is drawn natively (no WebView) and scales proportionally from
@@ -45,6 +47,16 @@ public:
     static constexpr float designWidth  = Reverb::Face::designWidth;
     static constexpr float designHeight = Reverb::Face::designHeight;
 
+    /** The IR key's menu: load a file, the space's own reflections, and the file
+        loaded (if any), greyed out. */
+    juce::PopupMenu responseMenu() const;
+    /** Acts on the menu's choice (0: closed, choosing nothing). */
+    void responseChosen (int chosen);
+
+    static constexpr int loadResponseItem   = 1;
+    static constexpr int spaceResponseItem  = 2;
+    static constexpr int loadedResponseItem = 3;
+
 private:
     void timerCallback() override;
     void themeChanged() override;
@@ -53,18 +65,24 @@ private:
     void paintKnobLabels (juce::Graphics&, float scale) const;
     void chooseSpace (int index);
     void showSpace();
+    void showResponse();
+    void openResponseMenu();
+    void chooseResponseFile();
 
     ReverbAudioProcessor& processorRef;
     ReverbLookAndFeel     look;
 
-    // The knobs, in the order they're laid out: PRE-DELAY, LOW CUT, DAMP, WIDTH,
-    // MIX, OUTPUT. DECAY is the lever.
-    static constexpr int numKnobs = 6;
+    // The knobs: the row along the bottom (PRE-DELAY, LOW CUT, EARLY, WIDTH, MIX,
+    // OUTPUT), then the two either side of DECAY's lever (BASS, DAMP).
+    static constexpr int numRowKnobs = 6;
+    static constexpr int numKnobs = numRowKnobs + 2;
     std::array<juce::Slider, numKnobs> knobs;
     DecayLever decayLever;
 
     std::array<juce::TextButton, ReverbSpaces::numSpaces> spaceKeys;
     juce::TextButton freezeKey;
+    juce::TextButton responseKey;
+    std::unique_ptr<juce::FileChooser> responseChooser;
 
     LevelStrip  levels;
     TankDisplay tank;
@@ -99,6 +117,7 @@ private:
         double lastTick = 0.0;
         int    space = -1;
         bool   frozen = false;
+        juce::File response { juce::File::getCurrentWorkingDirectory() };   // anything but what's loaded: shown at once
     };
     Shown shown;
 

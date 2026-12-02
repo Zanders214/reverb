@@ -9,7 +9,7 @@ class ReverbAudioProcessor;
 /**
     PresetManager: Reverb's presets, saved as .reverb files.
 
-    A preset is the sound: DECAY, SPACE, PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX,
+    A preset is the sound: DECAY, SPACE, PRE-DELAY, LOW CUT, BASS, DAMP, EARLY, WIDTH, MIX,
     OUTPUT and FREEZE, every parameter Reverb has.
 
     Presets live in one folder (on a Mac ~/Library/Audio/Presets/Zanders/Reverb,

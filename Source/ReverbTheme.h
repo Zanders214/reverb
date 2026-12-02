@@ -23,7 +23,7 @@ namespace Reverb
     namespace Face
     {
         inline constexpr float designWidth  = 820.0f;
-        inline constexpr float designHeight = 518.0f;
+        inline constexpr float designHeight = 575.0f;
     }
 
     namespace Palette
@@ -72,6 +72,7 @@ namespace Reverb
 
         /** A frequency: "80 Hz", "8.0 kHz". */
         inline juce::String hertz (float hz) { return ReverbSpaces::formatHz (hz).data(); }
+        inline juce::String multiplier (float x) { return ReverbSpaces::formatMultiplier (x).data(); }
 
         /** A meter's level: decibels, or "-INF" below -60 dBFS. */
         inline juce::String level (float linear)

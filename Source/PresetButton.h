@@ -244,7 +244,7 @@ public:
         previous.onClick = [this] { step (-1); };
         next.onClick     = [this] { step (1); };
         name.onClick     = [this] { openPanel(); };
-        name.setTooltip ("Presets: save the sound (DECAY, SPACE, PRE-DELAY, LOW CUT, DAMP, WIDTH, MIX, OUTPUT and FREEZE), "
+        name.setTooltip ("Presets: save the sound (DECAY, BASS, DAMP, SPACE, PRE-DELAY, LOW CUT, EARLY and its impulse response, WIDTH, MIX, OUTPUT and FREEZE), "
                          "load, update or delete one, or export and import .reverb files.");
         previous.setTooltip ("The previous preset");
         next.setTooltip ("The next preset");

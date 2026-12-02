@@ -12,6 +12,7 @@
 
 #include "ReverbEngine.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -144,6 +145,59 @@ float brightness (const juce::AudioBuffer<float>& buffer, int start, int length)
     return (float) (high / (all + 1.0e-30));
 }
 
+/** How alike left and right are over a span: 1 the same, 0 unrelated. */
+float correlation (const juce::AudioBuffer<float>& b, int start, int length)
+{
+    double lr = 0.0, ll = 0.0, rr = 0.0;
+    for (int i = start; i < start + length; ++i)
+    {
+        const double l = b.getSample (0, i), r = b.getSample (1, i);
+        lr += l * r; ll += l * l; rr += r * r;
+    }
+    return (float) (lr / std::sqrt (ll * rr + 1.0e-30));
+}
+
+/** `in` through an octave-wide bandpass at `f0` (a two-pole RBJ bandpass, twice). */
+juce::AudioBuffer<float> bandpass (const juce::AudioBuffer<float>& in, double f0)
+{
+    juce::AudioBuffer<float> out (in);
+    const double w = 2.0 * juce::MathConstants<double>::pi * f0 / kRate, q = 1.414;
+    const double alpha = std::sin (w) / (2.0 * q);
+    const double b0 = alpha, b2 = -alpha, a0 = 1 + alpha, a1 = -2 * std::cos (w), a2 = 1 - alpha;
+    for (int ch = 0; ch < out.getNumChannels(); ++ch)
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+            for (int i = 0; i < out.getNumSamples(); ++i)
+            {
+                const double x = out.getSample (ch, i);
+                const double y = (b0 * x + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+                x2 = x1; x1 = x; y2 = y1; y1 = y;
+                out.setSample (ch, i, (float) y);
+            }
+        }
+    return out;
+}
+
+/** How far the strongest resonance stands above the typical one (dB), 200 Hz
+    to 5 kHz, in a 1.4 s stretch of channel 0 from `start`. */
+float peakiness (const juce::AudioBuffer<float>& b, int start)
+{
+    constexpr int order = 16, n = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> data ((size_t) n * 2, 0.0f);
+    for (int i = 0; i < n && start + i < b.getNumSamples(); ++i)
+        data[(size_t) i] = b.getSample (0, start + i) * (0.5f - 0.5f * std::cos (2.0f * juce::MathConstants<float>::pi * (float) i / (float) n));
+    fft.performFrequencyOnlyForwardTransform (data.data());
+    std::vector<float> band;
+    for (int k = (int) (200.0 * n / kRate); k < (int) (5000.0 * n / kRate); ++k)
+        band.push_back (data[(size_t) k]);
+    std::vector<float> sorted (band);
+    std::sort (sorted.begin(), sorted.end());
+    return 20.0f * std::log10 (sorted.back() / sorted[sorted.size() / 2]);
+}
+
+
 // ---- The spaces -------------------------------------------------------------------
 void testSpaces()
 {
@@ -152,16 +206,52 @@ void testSpaces()
     for (const auto s : allSpaces)
     {
         const auto& d = ReverbSpaces::design (s);
-        for (size_t i = 0; i < d.lineMs.size(); ++i)
-            sane = sane && d.lineMs[i] > d.modulationMs + 1.0f && d.lineMs[i] <= ReverbSpaces::longestLineMs()
-                   && d.loopAllpassMs[i] > 0.0f && d.loopAllpassMs[i] <= ReverbSpaces::longestLoopAllpassMs();
+        for (int i = 0; i < ReverbSpaces::numLines; ++i)
+        {
+            const float line = ReverbSpaces::lineMs (d, i);
+            const float ap   = ReverbSpaces::loopAllpassMs (d, i);
+            sane = sane && line >= 25.0f && line > d.modulationMs * ReverbSpaces::maxModulationScale + 1.0f
+                   && line <= ReverbSpaces::longestLineMs() && ap >= 0.1f * line - 1.0e-3f && ap <= 0.2f * line + 1.0e-3f
+                   && ap <= ReverbSpaces::longestLoopAllpassMs();
+        }
         sane = sane && d.diffusion > 0.0f && d.diffusion < 1.0f && d.loopDiffusion > 0.0f && d.loopDiffusion < 1.0f;
     }
-    check (sane, "every space's lines are longer than their drift, and its allpasses are stable");
+    check (sane, "every space's lines are 25 ms or longer, longer than their drift, with allpasses 10 to 20% of them, stable");
 
     const auto& room = ReverbSpaces::design (Space::room);
     const auto& hall = ReverbSpaces::design (Space::hall);
-    check (room.lineMs.back() < hall.lineMs.front(), "ROOM's longest line is shorter than HALL's shortest");
+    float roomTotal = 0.0f;
+    float hallTotal = 0.0f;
+    for (int i = 0; i < ReverbSpaces::numLines; ++i)
+    {
+        roomTotal += ReverbSpaces::lineMs (room, i);
+        hallTotal += ReverbSpaces::lineMs (hall, i);
+    }
+    check (roomTotal < 0.5f * hallTotal && roomTotal > 600.0f,
+           "ROOM's lines add up to under half HALL's, and still to 0.6 s or more (enough resonances for a long tail)");
+    check (ReverbSpaces::nearestPrime (1000) == 997 && ReverbSpaces::nearestPrime (1009) == 1009 && ReverbSpaces::nearestPrime (1) == 2,
+           "line lengths are rounded to the nearest prime");
+    check (approx (ReverbSpaces::modulationScale (1.0f), 1.0f, 1.0e-6f) && approx (ReverbSpaces::modulationScale (20.0f), 2.5f, 1.0e-5f)
+               && ReverbSpaces::modulationScale (6.0f) > 1.0f && ReverbSpaces::modulationScale (6.0f) < 2.5f,
+           "the lines wander further at long DECAYs: 1x to 2 s, 2.5x at 20 s");
+    {
+        // DAMP's lowpass gives exactly the asked-for gain at its frequency, and none at all for a gain of 1.
+        const double p = ReverbSpaces::dampPole (0.9, 6000.0, kRate);
+        const double w = 2.0 * juce::MathConstants<double>::pi * 6000.0 / kRate;
+        const double gain = (1.0 - p) / std::sqrt (1.0 - 2.0 * p * std::cos (w) + p * p);
+        check (approx ((float) gain, 0.9f, 1.0e-5f) && juce::exactlyEqual (ReverbSpaces::dampPole (1.0, 6000.0, kRate), 0.0)
+                   && ReverbSpaces::dampPole (0.9, 30000.0, kRate) > 0.0,
+               "DAMP's lowpass has the line's gain at DAMP (halving the decay time there), and is off when frozen");
+    }
+    check (std::string (ReverbSpaces::formatMultiplier (1.5f).data()) == "1.50x", "BASS reads as 1.50x");
+    bool earlySane = true;
+    for (const auto s : allSpaces)
+    {
+        const auto& e = ReverbSpaces::design (s).early;
+        earlySane = earlySane && (e.tapMask == 0u) == (s == Space::plate)
+                    && e.timeScale * ReverbSpaces::earlyTapMs.back() * 1.05f <= ReverbSpaces::longestEarlyMs() + 1.0e-3f;
+    }
+    check (earlySane, "every space but PLATE has early reflections, all within the buffer");
 
     const float g = ReverbSpaces::lineGain (0.05f, 2.0f);
     check (approx (ReverbSpaces::gainToDb (std::pow (g, 2.0f / 0.05f)), -60.0f, 0.01f),
@@ -223,7 +313,7 @@ void testPreDelay()
             if (std::abs (response.getSample (0, i)) > 1.0e-4f || std::abs (response.getSample (1, i)) > 1.0e-4f)
                 first = i;
         const float onsetMs = (float) (first * 1000.0 / kRate);
-        const float shortest = ReverbSpaces::design (Space::plate).lineMs.front();
+        const float shortest = ReverbSpaces::lineMs (ReverbSpaces::design (Space::plate), 0);
         check (first >= 0 && onsetMs >= ms - 0.05f && onsetMs <= ms + shortest + 6.0f,
                "PRE-DELAY " + std::to_string ((int) ms) + " ms: the tail starts " + std::to_string (onsetMs).substr (0, 5)
                    + " ms after the sound, not before");
@@ -240,7 +330,7 @@ void testPreDelay()
 
 void testDecayTimes()
 {
-    std::printf ("Decay times (measured, T20):\n");
+    std::printf ("Decay times (measured, T20, in the 1 kHz octave):\n");
     for (const auto space : allSpaces)
         for (const float decay : { 1.0f, 3.0f })
         {
@@ -248,10 +338,10 @@ void testDecayTimes()
             prepareWet (engine, space, decay);
             auto response = impulse (samples (decay * 1.6 + 0.3));
             run (engine, response);
-            const float measured = measureRt60 (response);
-            check (measured > decay * 0.85f && measured < decay * 1.15f,
-                   nameOf (space) + " at DECAY " + std::to_string (decay).substr (0, 3) + " s rings for "
-                       + std::to_string (measured).substr (0, 4) + " s (within 15%)");
+            const float measured = measureRt60 (bandpass (response, 1000.0));
+            check (measured > decay * 0.92f && measured < decay * 1.08f,
+                   nameOf (space) + " at DECAY " + std::to_string (decay).substr (0, 3) + " s: the mids (1 kHz) ring for "
+                       + std::to_string (measured).substr (0, 4) + " s (within 8%)");
         }
 
     ReverbEngine shortEngine, longEngine;
@@ -292,6 +382,147 @@ void testDampAndLowCut()
            "LOW CUT at 1 kHz keeps a 60 Hz bass out of the reverb (more than 26 dB down)");
 }
 
+void testBassAndDamp()
+{
+    std::printf ("BASS and DAMP (decay times by band):\n");
+    const auto measure = [] (float bass, float dampHz, double band)
+    {
+        ReverbEngine engine;
+        prepareWet (engine, Space::chamber, 2.0f);
+        engine.setBass (bass);
+        engine.setDampHz (dampHz);
+        engine.setEarly (0.0f);
+        engine.reset();
+        auto response = impulse (samples (5.0));
+        run (engine, response);
+        return measureRt60 (bandpass (response, band));
+    };
+
+    const float mids = measure (1.0f, 20000.0f, 1000.0);
+    const float lowsDoubled = measure (2.0f, 20000.0f, 125.0);
+    const float lowsHalved  = measure (0.5f, 20000.0f, 125.0);
+    check (lowsDoubled > 1.5f * mids, "BASS 2x: the lows ring on for " + std::to_string (lowsDoubled / mids).substr (0, 4) + " x the mids");
+    check (lowsHalved < 0.7f * mids, "BASS 0.5x: they die away in " + std::to_string (lowsHalved / mids).substr (0, 4) + " x the mids' time");
+    check (approx (measure (2.0f, 20000.0f, 1000.0), mids, 0.06f * mids), "and BASS leaves the mids alone");
+
+    const float atDamp = measure (1.0f, 8000.0f, 8000.0);
+    check (atDamp > 0.4f * mids && atDamp < 0.65f * mids,
+           "DAMP 8 kHz: the tail's decay time there is half the mids' (" + std::to_string (atDamp / mids).substr (0, 4) + " x)");
+    check (measure (1.0f, 8000.0f, 1000.0) > 0.9f * mids, "and the mids keep theirs");
+}
+
+void testLongBrightTail()
+{
+    std::printf ("A 20 s, bright tail:\n");
+    for (const auto space : allSpaces)
+    {
+        ReverbEngine engine;
+        prepareWet (engine, space, 20.0f);
+        engine.setEarly (0.0f);
+        engine.reset();
+        auto response = impulse (samples (8.0));
+        run (engine, response);
+
+        // No resonance rings on by itself as a tone: six seconds in, the strongest
+        // stands out little more than in a dense, noise-like tail (white noise: ~12 dB;
+        // the 8-line tank with linear reads: 30 to 70 dB).
+        const float peak = peakiness (response, samples (6.0));
+        check (peak < 20.0f, nameOf (space) + ": six seconds in, no resonance rings out (strongest "
+                                 + std::to_string (peak).substr (0, 4) + " dB over the typical one)");
+
+        // And the treble lasts: the lines are read without losing any, however often it goes round.
+        const float mids  = measureRt60 (bandpass (response, 1000.0));
+        const float highs = measureRt60 (bandpass (response, 8000.0));
+        check (highs > 0.7f * mids, nameOf (space) + ": at DAMP 20 kHz the 8 kHz octave rings for "
+                                        + std::to_string (highs).substr (0, 4) + " s of the mids' " + std::to_string (mids).substr (0, 4));
+    }
+}
+
+void testEarlyReflections()
+{
+    std::printf ("Early reflections:\n");
+    for (const auto space : allSpaces)
+    {
+        const auto render = [space] (float early)
+        {
+            ReverbEngine engine;
+            prepareWet (engine, space, 2.0f);
+            engine.setEarly (early);
+            engine.reset();
+            auto response = impulse (samples (0.1));
+            run (engine, response);
+            return response;
+        };
+        const auto& d = ReverbSpaces::design (space);
+        const int beforeTail = samples (ReverbSpaces::lineMs (d, 0) * 0.001 - 0.002);
+        const auto with    = render (1.0f);
+        const auto without = render (0.0f);
+        const float early = rms (with, 0, 0, beforeTail) + rms (with, 1, 0, beforeTail);
+        const float none  = rms (without, 0, 0, beforeTail) + rms (without, 1, 0, beforeTail);
+
+        if (space == Space::plate)
+        {
+            check (early < 1.0e-6f, "PLATE has no early reflections: EARLY changes nothing before the tail");
+            continue;
+        }
+
+        int first = -1;
+        for (int i = 0; i < beforeTail && first < 0; ++i)
+            if (std::abs (with.getSample (0, i)) > 1.0e-3f || std::abs (with.getSample (1, i)) > 1.0e-3f)
+                first = i;
+        const float expectedMs = ReverbSpaces::earlyTapMs.front() * d.early.timeScale;
+        const float firstMs = (float) (first * 1000.0 / kRate);
+        check (none < 1.0e-6f && early > 1.0e-3f && approx (firstMs, expectedMs, 0.6f),
+               nameOf (space) + ": the first reflection comes " + std::to_string (firstMs).substr (0, 4)
+                   + " ms after the sound, ahead of the tail, and only with EARLY up");
+        check (std::abs (correlation (with, 0, beforeTail)) < 0.9f, nameOf (space) + ": and the two sides' reflections differ");
+    }
+}
+
+void testEarlyResponse()
+{
+    std::printf ("A loaded impulse response:\n");
+    ReverbEngine engine;
+    prepareWet (engine, Space::room, 1.0f);
+    engine.setEarly (1.0f);
+    engine.reset();
+
+    // A response that is one reflection, 10 ms on, on the left only.
+    juce::AudioBuffer<float> response (2, samples (0.05));
+    response.clear();
+    response.setSample (0, samples (0.01), 1.0f);
+    engine.setEarlyResponse (std::move (response), kRate);
+    check (engine.hasEarlyResponse(), "it is wanted at once");
+
+    // It loads in the background, then fades in over 50 ms.
+    const auto settle = [&engine]
+    {
+        for (int i = 0; i < 200; ++i)
+        {
+            juce::AudioBuffer<float> silence (2, kBlock);
+            silence.clear();
+            engine.process (silence);
+            juce::Thread::sleep (5);
+        }
+    };
+    settle();
+    auto heard = impulse (samples (0.02));
+    run (engine, heard);
+    const float reflection = heard.getSample (0, samples (0.01));
+    check (approx (reflection, ReverbEngine::earlyGain (1.0f) * ReverbEngine::responseLevel, 0.01f)
+               && std::abs (heard.getSample (1, samples (0.01))) < 1.0e-3f,
+           "the sound comes back as the response has it: 10 ms on, on the left");
+    check (heard.getMagnitude (0, samples (0.004)) < 1.0e-4f, "and ROOM's own reflections (from 1.3 ms) have made way for it");
+
+    engine.clearEarlyResponse();
+    check (! engine.hasEarlyResponse(), "clearing it");
+    settle();
+    auto after = impulse (samples (0.02));
+    run (engine, after);
+    check (std::abs (after.getSample (0, samples (0.01))) < 0.05f && after.getMagnitude (0, samples (0.004)) > 1.0e-3f,
+           "brings ROOM's own reflections back");
+}
+
 void testFreeze()
 {
     std::printf ("FREEZE:\n");
@@ -329,17 +560,6 @@ void testFreeze()
 void testWidth()
 {
     std::printf ("WIDTH:\n");
-    const auto correlation = [] (const juce::AudioBuffer<float>& b, int start, int length)
-    {
-        double lr = 0.0, ll = 0.0, rr = 0.0;
-        for (int i = start; i < start + length; ++i)
-        {
-            const double l = b.getSample (0, i), r = b.getSample (1, i);
-            lr += l * r; ll += l * l; rr += r * r;
-        }
-        return (float) (lr / std::sqrt (ll * rr + 1.0e-30));
-    };
-
     ReverbEngine wide;
     prepareWet (wide, Space::hall, 2.0f);
     auto stereo = noise (samples (1.0), 0.3f, 2, 7);
@@ -561,6 +781,8 @@ void testMono()
 }
 } // namespace
 
+
+
 int main()
 {
     std::printf ("ReverbEngine tests\n==================\n");
@@ -570,6 +792,10 @@ int main()
     testPreDelay();
     testDecayTimes();
     testDampAndLowCut();
+    testBassAndDamp();
+    testLongBrightTail();
+    testEarlyReflections();
+    testEarlyResponse();
     testFreeze();
     testWidth();
     testSpaceChange();
