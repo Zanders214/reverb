@@ -60,26 +60,29 @@ jobs:
       - name: Build perf_bench
         run: cmake --build build --target perf_bench --parallel
 
-      # Shared runners differ in hardware, so say which one this run got: the
-      # raw numbers below move with it, the gated ratio shouldn't.
+      # Shared runners differ in hardware, and the same code measures up to 1.4x
+      # slower on one CPU model than another (and 2x for the old tank), though
+      # within a percent or two on the same model. So say which one this run got,
+      # and gate it against earlier runs on that model only.
       - name: Runner CPU
+        id: cpu
         run: |
-          CPU=$(lscpu | sed -n 's/^Model name: *//p' | head -1)
+          CPU=$(lscpu | sed -n 's/^Model name: *//p' | head -1 | tr -s ' ')
           echo "CPU: $CPU ($(nproc) cores)"
           echo "Runner CPU: **$CPU** ($(nproc) cores)" >> "$GITHUB_STEP_SUMMARY"
+          echo "model=$CPU" >> "$GITHUB_OUTPUT"
 
       - name: Run benchmark
         run: |
           BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
           echo "Running $BIN"
-          xvfb-run -a "$BIN" bench_result.json bench_raw.json
+          xvfb-run -a "$BIN" bench_result.json
 
-      # The gate: the reverb's cost as a multiple of a fixed reference workload
-      # timed on the same runner (Tests/perf_bench.cpp), so the runner's speed
-      # cancels out and a regression is the code's, not the machine's.
+      # The gate: this CPU model's own series, so a regression is the code's and
+      # not the machine's. The first run on a model it hasn't seen sets its baseline.
       - uses: benchmark-action/github-action-benchmark@v1
         with:
-          name: ZandersReverb DSP vs reference
+          name: ZandersReverb DSP on ${{ steps.cpu.outputs.model }}
           tool: customSmallerIsBetter
           output-file-path: bench_result.json
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -97,13 +100,12 @@ jobs:
       - name: Drop the local gh-pages
         run: git branch -D gh-pages || true
 
-      # The raw time per block and DSP load, charted as before but not gated: they
-      # move with the runner's hardware (the same code has measured 23 to 47 us).
+      # Every run on one chart, whatever the CPU, as before: charted, not gated.
       - uses: benchmark-action/github-action-benchmark@v1
         with:
           name: ZandersReverb DSP
           tool: customSmallerIsBetter
-          output-file-path: bench_raw.json
+          output-file-path: bench_result.json
           github-token: ${{ secrets.GITHUB_TOKEN }}
           gh-pages-branch: gh-pages
           benchmark-data-dir-path: dev/bench
