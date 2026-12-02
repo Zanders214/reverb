@@ -29,7 +29,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libasound2-dev libjack-jackd2-dev libcurl4-openssl-dev \
             libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
-            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev \
+            valgrind
 
       - uses: lukka/get-cmake@latest
 
@@ -60,12 +61,62 @@ jobs:
       - name: Build perf_bench
         run: cmake --build build --target perf_bench --parallel
 
+      # Shared runners differ in hardware, and so does the time a block takes:
+      # 87 to 159 us for the same code across CPU models, and up to 1.5x apart on
+      # one model. So the log says which CPU this run got, the time is charted but
+      # not gated, and the gate counts instructions, which don't depend on the runner.
+      - name: Runner CPU
+        run: |
+          CPU=$(lscpu | sed -n 's/^Model name: *//p' | head -1 | tr -s ' ')
+          echo "CPU: $CPU ($(nproc) cores)"
+          echo "Runner CPU: **$CPU** ($(nproc) cores)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run benchmark
         run: |
           BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
           echo "Running $BIN"
           xvfb-run -a "$BIN" bench_result.json
 
+      # Instructions per block: the reverb run for 100 and for 600 blocks under
+      # cachegrind, the difference over 500, so the setup cancels out.
+      - name: Count instructions
+        run: |
+          BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
+          count() {
+            xvfb-run -a valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file="cg-$1.out" \
+              "$BIN" --blocks "$1" > /dev/null
+            sed -n 's/^summary: *//p' "cg-$1.out" | awk '{ print $1 }'
+          }
+          SHORT=$(count 100)
+          LONG=$(count 600)
+          PER_BLOCK=$(( (LONG - SHORT) / 500 ))
+          echo "instructions: $SHORT for 100 blocks, $LONG for 600, $PER_BLOCK per block"
+          echo "Instructions per block: **$PER_BLOCK**" >> "$GITHUB_STEP_SUMMARY"
+          printf '[\n  { "name": "processBlock", "unit": "instructions/block", "value": %s }\n]\n' "$PER_BLOCK" \
+            > bench_instructions.json
+
+      # The gate: instructions per block against the last dev run's.
+      - uses: benchmark-action/github-action-benchmark@v1
+        with:
+          name: ZandersReverb DSP instructions
+          tool: customSmallerIsBetter
+          output-file-path: bench_instructions.json
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-pages-branch: gh-pages
+          benchmark-data-dir-path: dev/bench
+          # publish data only from the integration branches; PRs just compare + comment
+          auto-push: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
+          comment-on-alert: true
+          fail-on-alert: true
+          alert-threshold: '150%'
+          summary-always: true
+
+      # The step above leaves its own commit on a local gh-pages (pushed from dev
+      # and main, not from a PR), which the next step's fetch would refuse.
+      - name: Drop the local gh-pages
+        run: git branch -D gh-pages || true
+
+      # The time per block and DSP load, on whatever CPU the run got: charted, not gated.
       - uses: benchmark-action/github-action-benchmark@v1
         with:
           name: ZandersReverb DSP
@@ -74,9 +125,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           gh-pages-branch: gh-pages
           benchmark-data-dir-path: dev/bench
-          # publish data only from the integration branches; PRs just compare + comment
           auto-push: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
-          comment-on-alert: true
-          fail-on-alert: true
-          alert-threshold: '150%'          # generous, to absorb shared-runner noise
+          comment-on-alert: false
+          fail-on-alert: false
           summary-always: true

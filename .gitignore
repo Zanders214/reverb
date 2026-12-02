@@ -18,3 +18,4 @@ coverage.xml
 
 # Vendored JUCE (if pulled locally outside FetchContent)
 JUCE/
+bench_*.json
