@@ -62,6 +62,9 @@ juce::ValueTree PresetManager::capture() const
             preset.appendChild (value, nullptr);
         }
 
+    if (const auto response = processor.getEarlyResponse(); response != juce::File())
+        preset.setProperty (ReverbAudioProcessor::earlyResponseKey, response.getFullPathName(), nullptr);
+
     return preset;
 }
 
@@ -83,6 +86,11 @@ bool PresetManager::apply (const juce::ValueTree& preset) const
         withId->setValueNotifyingHost (normalised);
         withId->endChangeGesture();
     }
+
+    // An impulse response, by its file; a preset without one uses the space's own reflections.
+    const auto response = preset.getProperty (ReverbAudioProcessor::earlyResponseKey).toString();
+    if (response.isEmpty() || processor.loadEarlyResponse (juce::File (response)).isNotEmpty())
+        processor.clearEarlyResponse();
 
     return true;
 }
@@ -178,21 +186,22 @@ juce::String PresetManager::importFrom (const juce::File& file)
 }
 
 // --- Factory presets -------------------------------------------------------------
-// Each lists only what differs from the defaults (HALL, DECAY 2 s, PRE-DELAY 20 ms,
-// LOW CUT 80 Hz, DAMP 8 kHz, WIDTH 100%, MIX 30%, OUTPUT 0 dB, FREEZE off). SPACE
-// is its index: 0 ROOM, 1 HALL, 2 PLATE, 3 CHAMBER.
+// Each lists only what differs from the defaults (HALL, DECAY 2 s, BASS 1 x,
+// PRE-DELAY 20 ms, LOW CUT 80 Hz, DAMP 8 kHz, EARLY 50%, WIDTH 100%, MIX 30%,
+// OUTPUT 0 dB, FREEZE off). SPACE is its index: 0 ROOM, 1 HALL, 2 PLATE, 3 CHAMBER.
 
 const std::vector<PresetManager::Factory>& PresetManager::factoryPresets()
 {
     static const std::vector<Factory> presets {
-        { "Small Room",     { { "space", 0.0f }, { "decay", 0.6f }, { "preDelay", 5.0f }, { "damp", 6000.0f }, { "mix", 0.25f } } },
-        { "Drum Room",      { { "space", 0.0f }, { "decay", 1.1f }, { "preDelay", 10.0f }, { "lowCut", 150.0f }, { "damp", 9000.0f }, { "mix", 0.2f } } },
-        { "Concert Hall",   { { "decay", 3.2f }, { "preDelay", 35.0f }, { "damp", 7000.0f }, { "mix", 0.3f } } },
+        { "Small Room",     { { "space", 0.0f }, { "decay", 0.6f }, { "preDelay", 5.0f }, { "damp", 6000.0f }, { "early", 0.65f }, { "mix", 0.25f } } },
+        { "Drum Room",      { { "space", 0.0f }, { "decay", 1.1f }, { "bass", 0.7f }, { "preDelay", 10.0f }, { "lowCut", 150.0f }, { "damp", 9000.0f }, { "early", 0.7f }, { "mix", 0.2f } } },
+        { "Concert Hall",   { { "decay", 3.2f }, { "bass", 1.3f }, { "preDelay", 35.0f }, { "damp", 7000.0f }, { "mix", 0.3f } } },
         { "Vocal Plate",    { { "space", 2.0f }, { "decay", 1.8f }, { "preDelay", 60.0f }, { "lowCut", 200.0f }, { "damp", 12000.0f }, { "mix", 0.2f } } },
         { "Bright Plate",   { { "space", 2.0f }, { "decay", 2.6f }, { "preDelay", 15.0f }, { "lowCut", 120.0f }, { "damp", 16000.0f }, { "mix", 0.25f } } },
-        { "Stone Chamber",  { { "space", 3.0f }, { "decay", 2.2f }, { "preDelay", 20.0f }, { "damp", 5000.0f }, { "mix", 0.3f } } },
-        { "Endless Pad",    { { "decay", 12.0f }, { "preDelay", 80.0f }, { "lowCut", 250.0f }, { "damp", 4500.0f }, { "mix", 0.6f } } },
+        { "Stone Chamber",  { { "space", 3.0f }, { "decay", 2.2f }, { "bass", 1.2f }, { "preDelay", 20.0f }, { "damp", 5000.0f }, { "early", 0.6f }, { "mix", 0.3f } } },
+        { "Endless Pad",    { { "decay", 12.0f }, { "bass", 0.8f }, { "preDelay", 80.0f }, { "lowCut", 250.0f }, { "damp", 4500.0f }, { "early", 0.2f }, { "mix", 0.6f } } },
         { "Narrow Ambience", { { "space", 3.0f }, { "decay", 0.9f }, { "preDelay", 0.0f }, { "width", 0.35f }, { "mix", 0.35f } } },
+        { "Bright Forever", { { "decay", 20.0f }, { "preDelay", 40.0f }, { "lowCut", 200.0f }, { "damp", 20000.0f }, { "early", 0.25f }, { "mix", 0.5f } } },
     };
     return presets;
 }
@@ -213,8 +222,10 @@ juce::ValueTree PresetManager::makePreset (const Factory& factory)
 
 int PresetManager::installFactoryPresets() const
 {
-    // A marker in the folder records that they've been written.
-    const auto marker = presetFolder.getChildFile (".factory-presets-1");
+    // A marker in the folder records that they've been written. Its number goes up
+    // when presets are added (2: Bright Forever), so those are written too; only
+    // presets missing from the folder are, so none of the user's is overwritten.
+    const auto marker = presetFolder.getChildFile (".factory-presets-2");
     if (marker.existsAsFile() || presetFolder.createDirectory().failed())
         return 0;
 

@@ -53,6 +53,30 @@ public:
     /** The reverb's own sound, as it plays, for the editor's tank. */
     const TailScope& getTailScope() const noexcept { return engine.getScope(); }
 
+    // --- A recorded room's first moments, as the early reflections (message thread) ---
+
+    static constexpr double earlyResponseSeconds     = 0.1;    // how much of an impulse response is used,
+    static constexpr double earlyResponseFadeSeconds = 0.03;   // the last of it fading out
+
+    /** Loads an impulse response file's first 100 ms in place of the space's own
+        early reflections; it is kept with the project and with presets. An
+        error message, or empty. */
+    juce::String loadEarlyResponse (const juce::File& file);
+
+    /** Back to the space's own early reflections. */
+    void clearEarlyResponse();
+
+    /** The impulse response in use, or none. */
+    juce::File getEarlyResponse() const { return earlyResponse; }
+
+    /** An impulse response's first moments, as they are convolved: from where
+        it starts (within 40 dB of its peak), 100 ms long, fading out over the
+        last 30, at most two channels, each with an energy of 1 on average.
+        Empty if it is silent. */
+    static juce::AudioBuffer<float> earlyResponseHead (const juce::AudioBuffer<float>& source, double rate);
+
+    static constexpr const char* earlyResponseKey = "earlyResponse";
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void pushControls() noexcept;
@@ -67,7 +91,9 @@ private:
         const std::atomic<float>* space;
         const std::atomic<float>* preDelay;
         const std::atomic<float>* lowCut;
+        const std::atomic<float>* bass;
         const std::atomic<float>* damp;
+        const std::atomic<float>* early;
         const std::atomic<float>* width;
         const std::atomic<float>* mix;
         const std::atomic<float>* output;
@@ -76,6 +102,7 @@ private:
     Raw raw { apvts };
 
     ReverbEngine engine;
+    juce::File   earlyResponse;
     PresetManager   presets { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReverbAudioProcessor)
