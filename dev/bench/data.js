@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796205822173,
+  "lastUpdate": 1796231778212,
   "repoUrl": "https://github.com/ZandersAudio/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -398,6 +398,35 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock",
             "value": 1664109,
+            "unit": "instructions/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "715ebf9288b067b02f3b6a970ba6afd4ed8d1b96",
+          "message": "Merge pull request #13 from ZandersAudio/fix/tank-damper-roller\n\nTank: hang the damper on a roller, let the lamps shine through it",
+          "timestamp": "2026-12-02T18:14:13+01:00",
+          "tree_id": "2bf1f6c12ed38bd46f591b7e2b1f328affff0fc7",
+          "url": "https://github.com/ZandersAudio/reverb/commit/715ebf9288b067b02f3b6a970ba6afd4ed8d1b96"
+        },
+        "date": 1796231777844,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 1664113,
             "unit": "instructions/block"
           }
         ]
