@@ -114,6 +114,8 @@ private:
         float input  = 0.0f;
         float tail   = 0.0f;
         float output = 0.0f;
+        float outputLeft  = 0.0f;   // each side, for the tank's L and R pickups
+        float outputRight = 0.0f;
         double lastTick = 0.0;
         int    space = -1;
         bool   frozen = false;

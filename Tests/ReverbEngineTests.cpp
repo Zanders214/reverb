@@ -679,6 +679,29 @@ void testStabilityAndMeters()
     check (approx (meters.input, 0.5f, 0.01f) && meters.tail > 0.01f && meters.output > 0.1f, "the meters follow the audio");
     const auto again = engine.takeMeters();
     check (juce::exactlyEqual (again.input, 0.0f) && juce::exactlyEqual (again.tail, 0.0f), "and start over once read");
+    check (juce::exactlyEqual (meters.output, juce::jmax (meters.outputLeft, meters.outputRight)) && meters.outputLeft > 0.1f
+               && meters.outputRight > 0.1f, "the output's meter is the louder of its two sides");
+
+    // Each side's meter follows its own channel: dry only, the left alone sounds.
+    {
+        ReverbEngine sided;
+        prepareWet (sided, Space::hall, 2.0f);
+        sided.setMix (0.0f);
+        sided.reset();
+        auto leftOnly = noise (samples (0.2), 0.5f);
+        leftOnly.clear (1, 0, leftOnly.getNumSamples());
+        run (sided, leftOnly);
+        const auto sides = sided.takeMeters();
+        check (sides.outputLeft > 0.2f && sides.outputRight < 1.0e-6f, "each side of the output is metered on its own");
+
+        ReverbEngine mono;
+        prepareWet (mono, Space::hall, 2.0f, 1);
+        mono.reset();
+        auto one = noise (samples (0.2), 0.5f, 1);
+        run (mono, one);
+        const auto both = mono.takeMeters();
+        check (both.outputLeft > 0.0f && juce::exactlyEqual (both.outputLeft, both.outputRight), "and a mono output shows on both");
+    }
 
     // reset() empties the tank: silence in, silence out.
     engine.reset();

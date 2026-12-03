@@ -646,13 +646,17 @@ public:
     {
         float input  = 0.0f;   // peak of the input, linear
         float tail   = 0.0f;   // peak of the reverb itself (before MIX), linear
-        float output = 0.0f;   // peak of the output, linear
+        float output = 0.0f;   // peak of the output, linear: the louder side
+        float outputLeft  = 0.0f;   // ...and of each side (the same on a mono output)
+        float outputRight = 0.0f;
     };
 
     /** The loudest of each since the last call, and starts over. For one reader (the editor). */
     Meters takeMeters() noexcept
     {
-        return { inputPeak.exchange (0.0f), tailPeak.exchange (0.0f), outputPeak.exchange (0.0f) };
+        const float outLeft  = outputLeftPeak.exchange (0.0f);
+        const float outRight = outputRightPeak.exchange (0.0f);
+        return { inputPeak.exchange (0.0f), tailPeak.exchange (0.0f), juce::jmax (outLeft, outRight), outLeft, outRight };
     }
 
     /** The reverb's own sound, mono and before MIX, for the editor's analyser (one reader). */
@@ -688,7 +692,8 @@ public:
         storeMax (inputPeak, peaks.input);
         storeMax (tailPeak, peaks.wet);
         scope.publish();
-        storeMax (outputPeak, peaks.output);
+        storeMax (outputLeftPeak, peaks.outputLeft);
+        storeMax (outputRightPeak, right != nullptr ? peaks.outputRight : peaks.outputLeft);
     }
 
 private:
@@ -702,7 +707,8 @@ private:
     {
         float input  = 0.0f;
         float wet    = 0.0f;
-        float output = 0.0f;
+        float outputLeft  = 0.0f;
+        float outputRight = 0.0f;
     };
 
     /** 0..1 to 0..1 with zero slope at both ends. */
@@ -835,11 +841,11 @@ private:
                 const float dryG = dryGain (m);
                 const float wetG = wetGain (m);
                 left[i] = gain * (dryG * dryL + wetG * wetL);
-                peaks.output = juce::jmax (peaks.output, std::abs (left[i]));
+                peaks.outputLeft = juce::jmax (peaks.outputLeft, std::abs (left[i]));
                 if (right != nullptr)
                 {
                     right[i] = gain * (dryG * dryR + wetG * wetR);
-                    peaks.output = juce::jmax (peaks.output, std::abs (right[i]));
+                    peaks.outputRight = juce::jmax (peaks.outputRight, std::abs (right[i]));
                 }
             }
         }
@@ -919,7 +925,8 @@ private:
     // Meters, written by the audio thread.
     std::atomic<float> inputPeak { 0.0f };
     std::atomic<float> tailPeak { 0.0f };
-    std::atomic<float> outputPeak { 0.0f };
+    std::atomic<float> outputLeftPeak { 0.0f };
+    std::atomic<float> outputRightPeak { 0.0f };
     TailScope          scope;
 
     // Audio-thread state.

@@ -279,8 +279,10 @@ void ReverbAudioProcessorEditor::timerCallback()
     shown.input  = M::fall (shown.input,  meters.input,  seconds);
     shown.output = M::fall (shown.output, meters.output, seconds);
     shown.tail   = M::fall (shown.tail,   meters.tail,   seconds);
+    shown.outputLeft  = M::fall (shown.outputLeft,  meters.outputLeft,  seconds);
+    shown.outputRight = M::fall (shown.outputRight, meters.outputRight, seconds);
     levels.setLevels (shown.input, shown.tail, shown.output);
-    tank.setLevels (shown.input, shown.tail, shown.output);
+    tank.setLevels (shown.input, shown.tail, shown.outputLeft, shown.outputRight);
     tank.setSampleRate (processorRef.getSampleRate());
     tank.tick (now);
 
