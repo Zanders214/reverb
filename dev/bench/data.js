@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796305801226,
+  "lastUpdate": 1796305803535,
   "repoUrl": "https://github.com/ZandersAudio/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -401,6 +401,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 0.844,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "20cabc13cdb6b0c8a8df5cd1be345dc890201e83",
+          "message": "Merge pull request #14 from ZandersAudio/fix/damper-full-travel\n\nTank: let the damper reach the plate's far edge at the shortest DECAY",
+          "timestamp": "2026-12-03T14:45:57+01:00",
+          "tree_id": "21197fa939c5f984e702d6f1efbc740c63975c74",
+          "url": "https://github.com/ZandersAudio/reverb/commit/20cabc13cdb6b0c8a8df5cd1be345dc890201e83"
+        },
+        "date": 1796305803049,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 160144.655,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 1.501,
             "unit": "%"
           }
         ]
