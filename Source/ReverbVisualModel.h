@@ -14,8 +14,8 @@
 
     The tank is a steel plate on springs behind glass, as in a plate reverb.
     The damper unrolls over it from the right: DECAY rolls it up (a longer
-    tail), so at the shortest DECAY it covers most of the plate and at the
-    longest none. Above
+    tail), so at the shortest DECAY it covers the whole plate (perforated, it
+    still shows the plate ringing under it) and at the longest none. Above
     the plate a row of 24 red LEDs shows what the plate is ringing with now,
     lowest band on the left: the reverb's own sound in 24 bands from 20 Hz to
     20 kHz, tilted 3 dB an octave about 1 kHz, as analysers do, so a sound with
@@ -45,9 +45,9 @@ struct ReverbVisualModel
         return std::string (text.data()) + (seconds >= decayMarks.back() ? " s" : "");
     }
 
-    static constexpr float maxCover = 0.88f;   // the damper never quite covers the whole plate
+    static constexpr float maxCover = 1.0f;    // at the shortest DECAY the damper reaches the plate's far edge
 
-    /** How much of the plate the damper covers, 0..maxCover, for the DECAY lever at
+    /** How much of the plate the damper covers, 0..1, for the DECAY lever at
         `position` (0..1 along its travel): all the way left, it covers the most. */
     static float damperCover (float position) noexcept
     {
