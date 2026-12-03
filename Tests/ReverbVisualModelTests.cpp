@@ -31,8 +31,8 @@ using M = ReverbVisualModel;
 void testTank()
 {
     std::printf ("Tank:\n");
-    check (approx (M::damperCover (0.0f), M::maxCover, 0.0f) && approx (M::damperCover (1.0f), 0.0f, 0.0f),
-           "the damper covers most of the plate at the shortest DECAY and none at the longest");
+    check (approx (M::damperCover (0.0f), 1.0f, 0.0f) && approx (M::damperCover (1.0f), 0.0f, 0.0f),
+           "the damper reaches the plate's far edge at the shortest DECAY and is off it at the longest");
     bool shrinking = true;
     for (float p = 0.05f; p <= 1.0f; p += 0.05f)
         shrinking = shrinking && M::damperCover (p) < M::damperCover (p - 0.05f);
