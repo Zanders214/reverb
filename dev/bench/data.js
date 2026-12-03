@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796326867363,
+  "lastUpdate": 1796326869958,
   "repoUrl": "https://github.com/ZandersAudio/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -435,6 +435,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "DSP load @48k/512",
             "value": 1.501,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c062bba6997d9ea48d340a77fc677265cef9efa9",
+          "message": "Merge pull request #15 from ZandersAudio/feature/stereo-pickups\n\nTank: light the L and R pickups with their own side of the output",
+          "timestamp": "2026-12-03T20:37:57+01:00",
+          "tree_id": "122b9c54b4fa4fb227f619f7a1f724837f0e2fc8",
+          "url": "https://github.com/ZandersAudio/reverb/commit/c062bba6997d9ea48d340a77fc677265cef9efa9"
+        },
+        "date": 1796326869435,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 131778.638,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 1.235,
             "unit": "%"
           }
         ]
