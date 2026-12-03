@@ -17,8 +17,8 @@
     Designs), 768 x 210 at 1x.
 
     A steel plate hangs on eight springs in a steel frame. The driver in its
-    middle (green) lights with what goes in, the two pickups (blue, L and R)
-    with what comes out, and the plate rings with the reverb's own sound: it
+    middle (green) lights with what goes in, the two pickups (blue) with what
+    comes out, L with the left side and R with the right, and the plate rings with the reverb's own sound: it
     shakes, glows red from above and catches the light, as loud as the tail is.
     The 24 red LEDs in the strip over it are what it's ringing with, lowest band
     on the left (TailAnalyser). The damper is a perforated mat on a roll, hung
@@ -50,14 +50,18 @@ public:
     void setUiScale (float s) noexcept { uiScale = juce::jmax (0.1f, s); }
     void setSampleRate (double rate)   { analyser.setSampleRate (rate); }
 
-    /** The input, tail and output peaks (linear), as the meters show them. */
-    void setLevels (float inputPeak, float tailPeak, float outputPeak) noexcept
+    /** The input, tail and each side's output peaks (linear), as the meters show them. */
+    void setLevels (float inputPeak, float tailPeak, float outputLeftPeak, float outputRightPeak) noexcept
     {
         using M = ReverbVisualModel;
         input  = M::levelIntensity (ReverbSpaces::gainToDb (inputPeak));
         tail   = M::levelIntensity (ReverbSpaces::gainToDb (tailPeak));
-        output = M::levelIntensity (ReverbSpaces::gainToDb (outputPeak));
+        output = { M::levelIntensity (ReverbSpaces::gainToDb (outputLeftPeak)),
+                   M::levelIntensity (ReverbSpaces::gainToDb (outputRightPeak)) };
     }
+
+    /** The L and R pickups' lamps, 0..1 (for tests). */
+    float getPickupLevel (int side) const noexcept { return ReverbVisualModel::ledLevel (output[(size_t) juce::jlimit (0, 1, side)]); }
 
     /** Takes in the latest audio, moves the damper on and repaints if anything
         shows. `nowSeconds` is the clock. */
@@ -79,7 +83,7 @@ public:
             coverSpeed = 0.0f;
         }
 
-        const bool live = isRinging() || input > 0.0f || output > 0.0f;
+        const bool live = isRinging() || input > 0.0f || output[0] > 0.0f || output[1] > 0.0f;
         if (live || showingLive || ! settled || ! juce::exactlyEqual (cover, shownCover))
             repaint();
         showingLive = live;
@@ -384,9 +388,9 @@ private:
             paintDot (g, centre, 8.0f * s, Reverb::Palette::input(), ReverbVisualModel::ledLevel (input), s);
         }
 
-        // The two pickups, L and R, with the output's lamps.
+        // The two pickups, each with its own side's lamp.
         const auto font = Reverb::Fonts::sans (10.0f * s, true, 0.1f);
-        for (const auto& [x, name] : { std::pair (pickupX[0], "L"), std::pair (pickupX[1], "R") })
+        for (const auto& [x, name, level] : { std::tuple (pickupX[0], "L", output[0]), std::tuple (pickupX[1], "R", output[1]) })
         {
             const auto box = juce::Rectangle (at (x, 48.0f), at (x + 22.0f, 62.0f));
             juce::Path shape;
@@ -395,7 +399,7 @@ private:
                 .drawForPath (g, shape);
             g.setGradientFill (juce::ColourGradient::vertical (t.key.top, box.getY(), t.key.bottom, box.getBottom()));
             g.fillPath (shape);
-            paintDot (g, box.getCentre(), 6.0f * s, Reverb::Palette::output(), ReverbVisualModel::ledLevel (output), s);
+            paintDot (g, box.getCentre(), 6.0f * s, Reverb::Palette::output(), ReverbVisualModel::ledLevel (level), s);
 
             g.setFont (font);
             const auto label = juce::Rectangle (at (x + 1.0f, 66.0f), at (x + 21.0f, 78.0f));
@@ -436,8 +440,8 @@ private:
             g.reduceClipRegion (r.toNearestInt());
             const auto onPlate = [plate, s] (float x, float y) { return plate.getTopLeft() + juce::Point (x, y) * s; };
             for (const auto& [centre, colour, level] : { std::tuple (onPlate (driverX, lampY), Reverb::Palette::input(), input),
-                                                         std::tuple (onPlate (pickupX[0] + 11.0f, lampY), Reverb::Palette::output(), output),
-                                                         std::tuple (onPlate (pickupX[1] + 11.0f, lampY), Reverb::Palette::output(), output) })
+                                                         std::tuple (onPlate (pickupX[0] + 11.0f, lampY), Reverb::Palette::output(), output[0]),
+                                                         std::tuple (onPlate (pickupX[1] + 11.0f, lampY), Reverb::Palette::output(), output[1]) })
             {
                 const float lit = ReverbVisualModel::ledLevel (level);
                 if (lit <= 0.001f || centre.x < r.getX())
@@ -543,7 +547,7 @@ private:
 
     float input = 0.0f;   // LED intensities, 0..1
     float tail = 0.0f;
-    float output = 0.0f;
+    std::array<float, 2> output {};   // left, right
     float cover = 0.0f;
     float coverSpeed = 0.0f;
     float shownCover = -1.0f;

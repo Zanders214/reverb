@@ -593,13 +593,24 @@ void testLevelStripAndMeter()
     const auto first = render (tank);
     check (tank.isRinging() && pixelsChanged (idle, first) > 50, "it rings with the reverb's sound: its LEDs light");
 
-    tank.setLevels (0.5f, 0.5f, 0.5f);
+    tank.setLevels (0.5f, 0.5f, 0.5f, 0.5f);
     tank.tick (clock += 0.05);
     const auto loud = render (tank);
     tank.tick (clock += 0.05);
     check (pixelsChanged (first, loud) > 50 && pixelsChanged (loud, render (tank)) > 50,
            "and with the levels it glows and shakes, moving from frame to frame");
-    tank.setLevels (0.0f, 0.0f, 0.0f);
+
+    // Each pickup follows its own side.
+    tank.setLevels (0.0f, 0.0f, 0.5f, 0.0f);
+    tank.tick (clock += 0.05);
+    const auto leftLit = render (tank);
+    const bool onlyLeft = tank.getPickupLevel (0) > 0.5f && juce::exactlyEqual (tank.getPickupLevel (1), 0.0f);
+    tank.setLevels (0.0f, 0.0f, 0.0f, 0.5f);
+    tank.tick (clock += 0.05);
+    check (onlyLeft && tank.getPickupLevel (1) > 0.5f && juce::exactlyEqual (tank.getPickupLevel (0), 0.0f)
+               && pixelsChanged (leftLit, render (tank)) > 20,
+           "the L pickup lights with the left output and R with the right");
+    tank.setLevels (0.0f, 0.0f, 0.0f, 0.0f);
 
     // The host keeps playing, silence now: the tail dies away and the plate goes still.
     juce::MidiBuffer midi;
