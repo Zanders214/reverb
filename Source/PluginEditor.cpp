@@ -34,7 +34,7 @@ namespace
                                           "balance, 0% the tail alone. PLATE has none (unless an impulse response is loaded: IR)." },
         { ParamID::width,    "WIDTH",     "How wide the reverb is: 0% mono, 100% fully stereo." },
         { ParamID::mix,      "MIX",       "How much reverb: the dry sound stays at full level up to 50%, the reverb is at full level from 50%." },
-        { ParamID::output,   "OUTPUT",    "The level out of Reverb, in dB." },
+        { ParamID::output,   "LEVEL",     "The level out of Reverb, in dB." },
         { ParamID::bass,     "BASS",      "How long the lows ring, as a multiple of DECAY: 0.25 to 4 x. Above 1 x a warmer, bigger room; "
                                           "below, a tighter one. Double-click: 1 x." },
         { ParamID::damp,     "DAMP",      "Where the tail's decay time has halved, 1 to 20 kHz, the highs above dying faster still: "
@@ -42,9 +42,16 @@ namespace
     }};
     static_assert (kKnobs.size() == 8);
 
-    constexpr float kKnobSize = 72.0f;
-    constexpr float kKnobGap  = 18.0f;
-    constexpr float kColumn   = 96.0f;   // the SPACE keys' column, and FREEZE's
+    // The knobs, by their place in kKnobs (and the editor's knobs).
+    constexpr size_t preDelayKnob = 0, lowCutKnob = 1, earlyKnob = 2, widthKnob = 3, mixKnob = 4, outputKnob = 5,
+                     bassKnob = 6, dampKnob = 7;
+
+    constexpr float kBigKnob   = 88.0f;   // MIX, in the main row
+    constexpr float kSmallKnob = 56.0f;   // the rest, in their groups
+    constexpr float kCell      = 84.0f;   // a small knob's share of its group
+    constexpr float kGroupGap  = 16.0f;   // either side of a group's divider
+    constexpr float kMainGap   = 24.0f;   // either side of DECAY's lever
+    constexpr float kColumn    = 96.0f;   // the SPACE key's column, MIX's, and FREEZE's
     constexpr float kResponseWidth = 150.0f;   // the IR key, in the header
     constexpr float kLabelsHeight  = 27.0f;    // a knob's name and value under it
 
@@ -52,10 +59,11 @@ namespace
                                          "(WAV, AIFF or FLAC): its first 100 ms take over from the space's own reflections, and the tank "
                                          "carries the tail on. EARLY sets its level.";
 
-    constexpr const char* kDecayTip = "DECAY: how long the reverb takes to die away (by 60 dB), 0.2 to 20 seconds. "
+    constexpr const char* kDecayTip = "DECAY: how long the reverb takes to die away (by 60 dB), 0.2 to 20 seconds: "
+                                      "pull the damper away for a longer tail. "
                                       "Click a time under the lever to jump to it. Double-click: back to 2 s.";
 
-    juce::String dot() { return juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")); }
+    constexpr std::array<const char*, 3> kGroupNames { "SHAPE", "TONE", "OUTPUT" };
 
     constexpr std::array<const char*, ReverbSpaces::numSpaces> kSpaceTips
     {
@@ -64,6 +72,8 @@ namespace
         "PLATE: instantly dense and bright, the classic vocal and drum reverb.",
         "CHAMBER: in between, with distinct early echoes.",
     };
+
+    constexpr const char* kSpaceHowTo = "\n\nClick: the next space. Shift-click: the one before. Right-click: all four.";
 }
 
 ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
@@ -111,20 +121,16 @@ ReverbAudioProcessorEditor::ReverbAudioProcessorEditor (ReverbAudioProcessor& p)
     addAndMakeVisible (decayLever);
     attachments.decay = std::make_unique<SliderAttachment> (state, ParamID::decay, decayLever);
 
-    // --- SPACE keys --------------------------------------------------------------
-    for (size_t i = 0; i < spaceKeys.size(); ++i)
-    {
-        auto& key = spaceKeys[i];
-        key.setButtonText (ReverbSpaces::spaceNames[i]);
-        key.setComponentID (juce::String ("space") + ReverbSpaces::spaceNames[i]);
-        key.setTooltip (kSpaceTips[i]);
-        key.setPaintingIsUnclipped (true);   // the lit lamp's glow
-        key.onClick = [this, i] { chooseSpace ((int) i); };
-        addAndMakeVisible (key);
-    }
+    // --- SPACE key: one key, naming the space in use ----------------------------------
+    spaceKey.setComponentID (ParamID::space);
+    spaceKey.setTitle ("space");
+    ReverbLookAndFeel::setLamp (spaceKey, ReverbLookAndFeel::Lamp::none);   // always on: its legend says which
+    spaceKey.onStep = [this] (int step) { stepSpace (step); };
+    spaceKey.onMenu = [this] { openSpaceMenu(); };
+    addAndMakeVisible (spaceKey);
     showSpace();
 
-    // --- FREEZE key, after the SPACE keys ---------------------------------------------------
+    // --- FREEZE key, after the SPACE key ----------------------------------------------------
     freezeKey.setButtonText ("FREEZE");
     freezeKey.setComponentID (ParamID::freeze);
     freezeKey.setClickingTogglesState (true);
@@ -188,6 +194,37 @@ void ReverbAudioProcessorEditor::chooseSpace (int index)
     showSpace();
 }
 
+void ReverbAudioProcessorEditor::stepSpace (int step)
+{
+    const int index = juce::roundToInt (paramValue (processorRef, ParamID::space));
+    chooseSpace ((index + step + ReverbSpaces::numSpaces) % ReverbSpaces::numSpaces);
+}
+
+juce::PopupMenu ReverbAudioProcessorEditor::spaceMenu() const
+{
+    const int index = juce::roundToInt (paramValue (processorRef, ParamID::space));
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("SPACE");
+    for (int i = 0; i < ReverbSpaces::numSpaces; ++i)
+        menu.addItem (i + 1, ReverbSpaces::spaceNames[(size_t) i], true, i == index);
+    return menu;
+}
+
+void ReverbAudioProcessorEditor::spaceChosen (int chosen)
+{
+    if (chosen >= 1 && chosen <= ReverbSpaces::numSpaces)
+        chooseSpace (chosen - 1);
+}
+
+void ReverbAudioProcessorEditor::openSpaceMenu()
+{
+    ReverbLookAndFeel::showMenu (spaceMenu(), spaceKey, [safe = juce::Component::SafePointer (this)] (int chosen)
+    {
+        if (safe != nullptr)
+            safe->spaceChosen (chosen);
+    });
+}
+
 void ReverbAudioProcessorEditor::showSpace()
 {
     const int index = juce::jlimit (0, ReverbSpaces::numSpaces - 1,
@@ -196,9 +233,8 @@ void ReverbAudioProcessorEditor::showSpace()
         return;
 
     shown.space = index;
-    for (size_t i = 0; i < spaceKeys.size(); ++i)
-        spaceKeys[i].setToggleState ((int) i == index, juce::dontSendNotification);
-    repaint();   // the lamps' glow reaches past the keys
+    spaceKey.setButtonText (ReverbSpaces::spaceNames[(size_t) index]);
+    spaceKey.setTooltip (juce::String (kSpaceTips[(size_t) index]) + kSpaceHowTo);
 }
 
 void ReverbAudioProcessorEditor::showResponse()
@@ -281,7 +317,7 @@ void ReverbAudioProcessorEditor::timerCallback()
     shown.tail   = M::fall (shown.tail,   meters.tail,   seconds);
     shown.outputLeft  = M::fall (shown.outputLeft,  meters.outputLeft,  seconds);
     shown.outputRight = M::fall (shown.outputRight, meters.outputRight, seconds);
-    levels.setLevels (shown.input, shown.tail, shown.output);
+    levels.setLevels (shown.input, shown.output);
     tank.setLevels (shown.input, shown.tail, shown.outputLeft, shown.outputRight);
     tank.setSampleRate (processorRef.getSampleRate());
     tank.tick (now);
@@ -314,6 +350,7 @@ void ReverbAudioProcessorEditor::paint (juce::Graphics& g)
     paintHeadings (g, s);
     paintKnobLabels (g, s);
 
+    Zanders::Draw::engravedLineH (g, (float) layout.rule.getX(), (float) layout.rule.getRight(), (float) layout.rule.getY(), t, s);
     for (const auto& divider : layout.dividers)
         Zanders::Draw::engravedLineV (g, (float) divider.getX(), (float) divider.getY(), (float) divider.getBottom(), t, s);
 }
@@ -342,23 +379,18 @@ void ReverbAudioProcessorEditor::paintHeadings (juce::Graphics& g, float s) cons
     const bool frozen = paramValue (processorRef, ParamID::freeze) >= 0.5f;
     const auto decayText = frozen ? juce::String ("FROZEN") : Format::seconds (paramValue (processorRef, ParamID::decay));
 
-    // TANK, and what's in it: the space, how far the damper is in, the decay time.
-    const auto space = juce::jlimit (0, ReverbSpaces::numSpaces - 1, juce::roundToInt (paramValue (processorRef, ParamID::space)));
-    const auto& range = processorRef.getState().getParameterRange (ParamID::decay);
-    const float cover = frozen ? 0.0f : ReverbVisualModel::damperCover (range.convertTo0to1 (paramValue (processorRef, ParamID::decay)));
+    // SPACE over its key, and DECAY over its lever, with its time.
     g.setFont (headingFont);
-    Zanders::Draw::engravedText (g, "TANK", layout.tankHeading.toFloat(), juce::Justification::centredLeft, t.ink.regular, t, s);
-    g.setFont (readoutFont);
-    Zanders::Draw::engravedText (g, juce::String (ReverbSpaces::spaceNames[(size_t) space]) + dot()
-                                        + "DAMPER " + Format::percent (cover) + " IN" + dot() + "RT60 " + decayText,
-                                 layout.tankHeading.toFloat(), juce::Justification::centredRight, t.ink.muted, t, s);
-
-    // DECAY, over its lever.
-    g.setFont (headingFont);
-    Zanders::Draw::engravedText (g, "DECAY" + dot() + "PULL THE DAMPER AWAY FOR A LONGER TAIL", layout.decayHeading.toFloat(),
+    Zanders::Draw::engravedText (g, "SPACE", layout.spaceLabel.toFloat(), juce::Justification::centredLeft, t.ink.regular, t, s);
+    Zanders::Draw::engravedText (g, "DECAY", layout.decayHeading.toFloat(),
                                  juce::Justification::centredLeft, t.ink.regular, t, s);
     g.setFont (readoutFont);
     Zanders::Draw::engravedText (g, decayText, layout.decayHeading.toFloat(), juce::Justification::centredRight, t.ink.muted, t, s);
+
+    // The groups' names, quieter than the knobs' own.
+    g.setFont (Fonts::sans (10.0f * s, true, 0.24f));
+    for (size_t i = 0; i < kGroupNames.size(); ++i)
+        Zanders::Draw::engravedText (g, kGroupNames[i], layout.groupHeadings[i].toFloat(), juce::Justification::centred, t.ink.muted, t, s);
 }
 
 void ReverbAudioProcessorEditor::paintKnobLabels (juce::Graphics& g, float s) const
@@ -396,6 +428,13 @@ void ReverbAudioProcessorEditor::resized()
     const float s = uiScale;
     const auto px = [s] (float v) { return (int) std::round (v * s); };
 
+    // A knob `size` across, centred on `centreX` with its top at `top`, its name and value under it.
+    const auto knobAt = [this, px] (size_t i, int centreX, int top, float size)
+    {
+        knobs[i].setBounds (centreX - px (size * 0.5f), top, px (size), px (size));
+        layout.knobLabels[i] = { centreX - px (kCell * 0.5f + 8.0f), top + px (size + 4.0f), px (kCell + 16.0f), px (kLabelsHeight) };
+    };
+
     look.setUiScale (s);
     levels.setUiScale (s);
     tank.setUiScale (s);
@@ -417,63 +456,66 @@ void ReverbAudioProcessorEditor::resized()
         showResponse();
     }
 
-    // TANK, and the tank, the full width.
-    area.removeFromTop (px (14.0f));
-    layout.tankHeading = area.removeFromTop (px (14.0f));
-    area.removeFromTop (px (6.0f));
+    // The tank, the full width.
+    area.removeFromTop (px (16.0f));
     tank.setBounds (area.removeFromTop (px (TankDisplay::designHeight)));
 
-    // The SPACE keys' and FREEZE's columns, either side; the knobs between, with
-    // the gaps either side of the dividers alike.
-    const float rowKnobs = (float) numRowKnobs * kKnobSize + (float) (numRowKnobs - 1) * kKnobGap;
-    const float fixed    = 2.0f * kColumn + 2.0f + rowKnobs;
-    const float gap      = ((float) area.getWidth() / s - fixed) / 4.0f;
-    const float knobsX   = kColumn + 1.0f + 2.0f * gap;
-    const auto  knobAt   = [this, px] (size_t i, int x, int y)
+    // The main row: the SPACE key, DECAY's lever, and MIX, big, on the right.
+    area.removeFromTop (px (20.0f));
     {
-        knobs[i].setBounds (x, y, px (kKnobSize), px (kKnobSize));
-        layout.knobLabels[i] = juce::Rectangle<int> (x - px (16.0f), y + px (kKnobSize + 4.0f), px (kKnobSize + 32.0f), px (kLabelsHeight));
-    };
+        const auto row = area.removeFromTop (px (kBigKnob + 4.0f + kLabelsHeight));
+        const int  centreY = row.getY() + px (kBigKnob * 0.5f);
 
-    // DECAY: BASS, its lever, DAMP.
+        knobAt (mixKnob, row.getRight() - px (kColumn * 0.5f), row.getY(), kBigKnob);
+
+        const int leverX = row.getX() + px (kColumn + kMainGap);
+        const int leverW = row.getRight() - px (kColumn + kMainGap) - leverX;
+        decayLever.setBounds (leverX, centreY - px (DecayLever::designHeight * 0.5f) + px (6.0f), leverW, px (DecayLever::designHeight));
+        layout.decayHeading = { leverX, decayLever.getY() - px (20.0f), leverW, px (14.0f) };
+
+        // SPACE: its name over the key, in line with DECAY's, the key level with the lever's groove.
+        layout.spaceLabel = layout.decayHeading.withX (row.getX()).withWidth (px (kColumn));
+        const int grooveY = decayLever.getY() + px ((DecayLever::designHeight - 12.0f) * 0.5f);   // over its marks
+        spaceKey.setBounds (row.getX(), grooveY - px (9.0f), px (kColumn), px (18.0f));
+    }
+
+    // An engraved line, then the rest in three groups: SHAPE (PRE-DELAY, EARLY,
+    // WIDTH) | TONE (LOW CUT, BASS, DAMP) | OUTPUT (LEVEL, then FREEZE over the meters).
     area.removeFromTop (px (14.0f));
-    layout.decayHeading = area.removeFromTop (px (14.0f));
-    area.removeFromTop (px (6.0f));
+    layout.rule = area.removeFromTop (px (1.0f));
+    area.removeFromTop (px (14.0f));
     {
-        const auto decayRow = area.removeFromTop (px (kKnobSize + 4.0f + kLabelsHeight));
-        const auto at = [&decayRow, s] (float x) { return decayRow.getX() + (int) std::round (x * s); };
-        const int inset = px ((kColumn - kKnobSize) * 0.5f);
-        knobAt (numRowKnobs, decayRow.getX() + inset, decayRow.getY());
-        knobAt (numRowKnobs + 1, decayRow.getRight() - inset - px (kKnobSize), decayRow.getY());
-        decayLever.setBounds (at (knobsX), decayRow.getY() + px ((kKnobSize - DecayLever::designHeight) * 0.5f),
-                              px (rowKnobs), px (DecayLever::designHeight));
-    }
-
-    // The SPACE keys | six knobs | FREEZE and the meters, spread across.
-    area.removeFromTop (px (18.0f));
-    auto row = area.removeFromTop (px (104.0f));
-    const auto  at    = [&row, s] (float x) { return row.getX() + (int) std::round (x * s); };
-    {
-        const int keysH = px (4.0f * 18.0f + 3.0f * 8.0f);
-        int y = row.getCentreY() - keysH / 2;
-        for (auto& key : spaceKeys)
+        auto row = area.removeFromTop (px (14.0f + 8.0f + kSmallKnob + 4.0f + kLabelsHeight));
+        const int knobsY = row.getY() + px (14.0f + 8.0f);
+        const auto cells = [&] (int count) { return row.removeFromLeft (px ((float) count * kCell)); };
+        const auto place = [&] (juce::Rectangle<int> group, std::initializer_list<size_t> members)
         {
-            key.setBounds (row.getX(), y, px (kColumn), px (18.0f));
-            y += px (18.0f + 8.0f);
-        }
-    }
-    layout.dividers[0] = { at (kColumn + gap), row.getY(), px (1.0f), row.getHeight() };
-    for (size_t i = 0; i < (size_t) numRowKnobs; ++i)
-        knobAt (i, at (knobsX + (float) i * (kKnobSize + kKnobGap)), row.getY());
-    const float knobsEnd = knobsX + rowKnobs;
-    layout.dividers[1] = { at (knobsEnd + gap), row.getY(), px (1.0f), row.getHeight() };
-    {
-        const int columnX = row.getRight() - px (kColumn);
-        const int columnH = px (18.0f + 12.0f + LevelStrip::stackedHeight);
-        const int y = row.getCentreY() - columnH / 2;
-        freezeKey.setBounds (columnX, y, px (kColumn), px (18.0f));
+            int x = group.getX();
+            for (auto i : members)
+            {
+                knobAt (i, x + px (kCell * 0.5f), knobsY, kSmallKnob);
+                x += px (kCell);
+            }
+            return group.withHeight (px (14.0f));
+        };
+
+        layout.groupHeadings[0] = place (cells (3), { preDelayKnob, earlyKnob, widthKnob });
+        row.removeFromLeft (px (kGroupGap));
+        layout.dividers[0] = row.removeFromLeft (px (1.0f)).withY (row.getY()).withHeight (row.getHeight());
+        row.removeFromLeft (px (kGroupGap));
+        layout.groupHeadings[1] = place (cells (3), { lowCutKnob, bassKnob, dampKnob });
+        row.removeFromLeft (px (kGroupGap));
+        layout.dividers[1] = row.removeFromLeft (px (1.0f)).withY (row.getY()).withHeight (row.getHeight());
+        row.removeFromLeft (px (kGroupGap));
+
+        const auto freezeColumn = row.removeFromRight (px (kColumn));
+        place (cells (1), { outputKnob });
+        layout.groupHeadings[2] = layout.dividers[1].withX (layout.dividers[1].getRight()).withRight (freezeColumn.getRight()).withHeight (px (14.0f));
+
+        const int y = knobsY + px (kSmallKnob * 0.5f - 9.0f);
+        freezeKey.setBounds (freezeColumn.getX(), y, px (kColumn), px (18.0f));
         freezeKey.setButtonText (ReverbLookAndFeel::fitKeyLabel ("FREEZE", false, (float) freezeKey.getWidth(),
                                                                    ReverbLookAndFeel::keyScale (false, (float) freezeKey.getHeight())));
-        levels.setBounds (columnX, y + px (30.0f), px (kColumn), px (LevelStrip::stackedHeight));
+        levels.setBounds (freezeColumn.getX(), y + px (30.0f), px (kColumn), px (LevelStrip::stackedHeight));
     }
 }

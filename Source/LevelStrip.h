@@ -8,15 +8,15 @@
 #include "Zanders/ZandersDraw.h"
 
 /**
-    LevelStrip: Reverb's three signal LEDs (IN / TAIL / OUT), an LED strip in
-    the Zanders design system.
+    LevelStrip: Reverb's two signal LEDs (IN / OUT), an LED strip in the
+    Zanders design system.
 
-    IN, TAIL and OUT are the peak levels of the input, of the reverb itself
-    (before MIX) and of the output: green, red and blue, lit from -48 dBFS up.
-    Each cell has its LED, its name and a live value.
+    IN and OUT are the peak levels of the input and of the output: green and
+    blue, lit from -48 dBFS up. Each cell has its LED, its name and a live
+    value. (The reverb's own level shows in the tank, which glows with it.)
 
-    Stacked (setStacked), the three are one above another, 12 px apart, each
-    LED with its name and, on the right, its value: 96 x 60 at 1x.
+    Stacked (setStacked), the two are one above the other, 12 px apart, each
+    LED with its name and, on the right, its value: 96 x 36 at 1x.
 
     Read-only: the editor feeds it the meters on its timer.
 */
@@ -29,15 +29,14 @@ public:
     void setStacked (bool st)          { stacked = st; repaint(); }
 
     static constexpr float stackedWidth  = 96.0f;
-    static constexpr float stackedHeight = 60.0f;
+    static constexpr float stackedHeight = 36.0f;
 
-    /** The input, tail and output peaks (linear). */
-    void setLevels (float inputPeak, float tailPeak, float outputPeak)
+    /** The input and output peaks (linear). */
+    void setLevels (float inputPeak, float outputPeak)
     {
-        if (juce::exactlyEqual (inputPeak, input) && juce::exactlyEqual (tailPeak, tail) && juce::exactlyEqual (outputPeak, output))
+        if (juce::exactlyEqual (inputPeak, input) && juce::exactlyEqual (outputPeak, output))
             return;
         input  = inputPeak;
-        tail   = tailPeak;
         output = outputPeak;
         repaint();
     }
@@ -55,10 +54,9 @@ public:
             juce::String value;
         };
 
-        const std::array<Cell, 3> cells
+        const std::array<Cell, 2> cells
         {{
             { "IN",   Palette::input(),  M::levelIntensity (ReverbSpaces::gainToDb (input)),  Format::level (input) },
-            { "TAIL", Palette::tail(),   M::levelIntensity (ReverbSpaces::gainToDb (tail)),   Format::level (tail) },
             { "OUT",  Palette::output(), M::levelIntensity (ReverbSpaces::gainToDb (output)), Format::level (output) },
         }};
 
@@ -124,7 +122,6 @@ public:
 private:
     bool  stacked = false;
     float input  = 0.0f;
-    float tail   = 0.0f;
     float output = 0.0f;
     float uiScale = 1.0f;
 

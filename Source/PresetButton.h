@@ -307,11 +307,16 @@ public:
     /** Follows the current preset's name. From the editor's timer. */
     void refresh()
     {
-        const auto current = presets.getCurrentName();
-        if (current == shownName)
+        const auto current  = presets.getCurrentName();
+        const bool modified = presets.isModified();
+        if (current == shownName && modified == shownModified)
             return;
-        shownName = current;
+        const bool renamed = current != shownName;
+        shownName     = current;
+        shownModified = modified;
         fitLabel();
+        if (! renamed)
+            return;
         if (panel != nullptr)
             panel->reload();
     }
@@ -513,10 +518,14 @@ private:
 
     void fitLabel()
     {
+        // A changed preset says so: its name, then " *".
         const auto text = shownName.isEmpty() ? juce::String ("PRESETS") : shownName.toUpperCase();
-        name.setTitle ("Presets: " + (shownName.isEmpty() ? juce::String ("none in use") : shownName));
-        label = name.getWidth() > 0 ? Zanders::Fonts::fitted (windowFont ((float) getHeight()), text, (float) name.getWidth() - 8.0f)
-                                    : text;
+        name.setTitle ("Presets: " + (shownName.isEmpty() ? juce::String ("none in use")
+                                                          : shownName + (shownModified ? " (changed)" : "")));
+        const juce::String mark (shownModified && shownName.isNotEmpty() ? " *" : "");
+        const auto font = windowFont ((float) getHeight());
+        label = name.getWidth() > 0 ? Zanders::Fonts::fitted (font, text, (float) name.getWidth() - 8.0f - Zanders::Fonts::width (font, mark)) + mark
+                                    : text + mark;
         repaint();
     }
 
@@ -569,6 +578,7 @@ private:
     std::unique_ptr<PresetPanel>       panel;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String                       shownName { "?" };   // forces the first label
+    bool                               shownModified = false;
     juce::String                       label;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetButton)

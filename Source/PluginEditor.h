@@ -8,6 +8,7 @@
 #include "TankDisplay.h"
 #include "DecayLever.h"
 #include "PresetButton.h"
+#include "SpaceKey.h"
 #include "ReverbLookAndFeel.h"
 #include "Zanders/ZandersThemeSwitch.h"
 
@@ -20,15 +21,14 @@
 
       1. the header: wordmark, preset window, the IR key (a recorded room's
          first moments as the early reflections) and the theme switch;
-      2. TANK, with a readout of the space, the damper and the decay time, over
-         the tank: a steel plate on springs behind glass that rings with the
+      2. the tank: a steel plate on springs behind glass that rings with the
          reverb's sound, with the damper over it (TankDisplay);
-      3. DECAY as a long lever under it, its times marked: pull the damper away
-         for a longer tail (DecayLever); BASS on its left (the lows' decay time,
-         as a multiple of it) and DAMP on its right (where the highs' has halved);
-      4. the four SPACE keys (ROOM, HALL, PLATE, CHAMBER) in a column; six equal
-         knobs with their names and values under them (PRE-DELAY, LOW CUT, EARLY,
-         WIDTH, MIX, OUTPUT); and FREEZE over the IN, TAIL and OUT meters.
+      3. the main row, the three settings reached for first: the SPACE key
+         (a click steps ROOM, HALL, PLATE, CHAMBER; a right-click lists them),
+         DECAY as a long lever, its times marked (DecayLever), and MIX, big;
+      4. under an engraved line, smaller knobs in three named groups: SHAPE
+         (PRE-DELAY, EARLY, WIDTH), TONE (LOW CUT, BASS, DAMP) and OUTPUT
+         (LEVEL, then FREEZE over the IN and OUT meters).
 
     Everything is drawn natively (no WebView) and scales proportionally from
     the 820 px design, 1x to 2x.
@@ -57,6 +57,12 @@ public:
     static constexpr int spaceResponseItem  = 2;
     static constexpr int loadedResponseItem = 3;
 
+    /** The SPACE key's right-click menu: every space, the one in use ticked.
+        Item i + 1 is space i. */
+    juce::PopupMenu spaceMenu() const;
+    /** Acts on the menu's choice (0: closed, choosing nothing). */
+    void spaceChosen (int chosen);
+
 private:
     void timerCallback() override;
     void themeChanged() override;
@@ -64,6 +70,8 @@ private:
     void paintHeadings (juce::Graphics&, float scale) const;
     void paintKnobLabels (juce::Graphics&, float scale) const;
     void chooseSpace (int index);
+    void stepSpace (int step);
+    void openSpaceMenu();
     void showSpace();
     void showResponse();
     void openResponseMenu();
@@ -72,14 +80,13 @@ private:
     ReverbAudioProcessor& processorRef;
     ReverbLookAndFeel     look;
 
-    // The knobs: the row along the bottom (PRE-DELAY, LOW CUT, EARLY, WIDTH, MIX,
-    // OUTPUT), then the two either side of DECAY's lever (BASS, DAMP).
-    static constexpr int numRowKnobs = 6;
-    static constexpr int numKnobs = numRowKnobs + 2;
+    // The knobs: PRE-DELAY, LOW CUT, EARLY, WIDTH, MIX, OUTPUT (LEVEL), BASS, DAMP.
+    // MIX is the big one in the main row; the rest sit in their groups.
+    static constexpr int numKnobs = 8;
     std::array<juce::Slider, numKnobs> knobs;
     DecayLever decayLever;
 
-    std::array<juce::TextButton, ReverbSpaces::numSpaces> spaceKeys;
+    SpaceKey spaceKey;
     juce::TextButton freezeKey;
     juce::TextButton responseKey;
     std::unique_ptr<juce::FileChooser> responseChooser;
@@ -101,10 +108,12 @@ private:
     struct Layout
     {
         juce::Rectangle<int> header;
-        juce::Rectangle<int> tankHeading;
         juce::Rectangle<int> decayHeading;
+        juce::Rectangle<int> spaceLabel;
         std::array<juce::Rectangle<int>, numKnobs> knobLabels;
+        std::array<juce::Rectangle<int>, 3> groupHeadings;
         std::array<juce::Rectangle<int>, 2> dividers;
+        juce::Rectangle<int> rule;   // the line over the groups
     };
     Layout layout;
 
