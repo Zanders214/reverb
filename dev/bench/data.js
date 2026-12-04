@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796326869958,
+  "lastUpdate": 1796394600732,
   "repoUrl": "https://github.com/ZandersAudio/reverb",
   "entries": {
     "ZandersReverb DSP": [
@@ -587,6 +587,35 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock",
             "value": 1664624,
+            "unit": "instructions/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8806f84b5f561b590810c8f33040b241f2148646",
+          "message": "Merge pull request #16 from ZandersAudio/claude/ui-layout-button-review-3e1d96\n\nFace: a simpler layout, one SPACE key, and a * on changed presets",
+          "timestamp": "2026-12-04T15:26:34+01:00",
+          "tree_id": "9537b3e2aabc1423b6151f3474e1e567569362bf",
+          "url": "https://github.com/ZandersAudio/reverb/commit/8806f84b5f561b590810c8f33040b241f2148646"
+        },
+        "date": 1796394599953,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 1664639,
             "unit": "instructions/block"
           }
         ]
