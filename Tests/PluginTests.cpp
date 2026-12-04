@@ -18,6 +18,7 @@
 #include "PluginEditor.h"
 #include "ParamIDs.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -467,22 +468,38 @@ void testEditor()
             }
     check (inside, "every control sits inside the faceplate's padding");
 
-    // The SPACE keys: one lit, and a click picks another.
-    auto* plate = dynamic_cast<juce::TextButton*> (findById (*editor, "spacePLATE"));
-    auto* hall  = dynamic_cast<juce::TextButton*> (findById (*editor, "spaceHALL"));
-    check (plate != nullptr && hall != nullptr && hall->getToggleState() && ! plate->getToggleState(),
-           "four SPACE keys, HALL's lamp lit");
-    if (plate != nullptr && hall != nullptr)
+    // The SPACE key: one key naming the space; a click steps to the next, a
+    // right-click lists them all.
+    auto* space = dynamic_cast<SpaceKey*> (findById (*editor, ParamID::space));
+    check (space != nullptr && space->getButtonText() == "HALL", "one SPACE key, saying HALL");
+    if (space != nullptr)
     {
-        plate->triggerClick();
-        pumpUntil ([&] { return plate->getToggleState(); });
-        check (juce::exactlyEqual (param (p, ParamID::space), 2.0f) && plate->getToggleState() && ! hall->getToggleState(),
-               "clicking PLATE picks it and moves the lamp");
+        space->triggerClick();
+        check (pumpUntil ([&] { return space->getButtonText() == "PLATE"; }) && juce::exactlyEqual (param (p, ParamID::space), 2.0f),
+               "a click steps HALL to PLATE");
+        space->triggerClick();
+        space->triggerClick();
+        check (pumpUntil ([&] { return space->getButtonText() == "ROOM"; }) && juce::exactlyEqual (param (p, ParamID::space), 0.0f),
+               "and CHAMBER wraps round to ROOM");
+
+        if (auto* reverbEditor = dynamic_cast<ReverbAudioProcessorEditor*> (editor.get()))
+        {
+            int items = 0, ticked = -1;
+            const auto menu = reverbEditor->spaceMenu();
+            for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+                if (it.getItem().itemID > 0)
+                {
+                    ++items;
+                    if (it.getItem().isTicked)
+                        ticked = it.getItem().itemID - 1;
+                }
+            check (items == ReverbSpaces::numSpaces && ticked == 0, "its menu lists all four, ROOM ticked");
+            reverbEditor->spaceChosen (2);
+            check (juce::exactlyEqual (param (p, ParamID::space), 1.0f), "and choosing from it picks that space");
+        }
 
         setParam (p, ParamID::space, 3.0f);
-        auto* chamber = dynamic_cast<juce::TextButton*> (findById (*editor, "spaceCHAMBER"));
-        check (pumpUntil ([&] { return chamber != nullptr && chamber->getToggleState(); }), "the lamp follows automation");
-        check (chamber != nullptr && chamber->getButtonText() == "CHAMBER", "CHAMBER's legend fits its key whole");
+        check (pumpUntil ([&] { return space->getButtonText() == "CHAMBER"; }), "the key follows automation, CHAMBER whole");
     }
 
     // FREEZE is a toggle on its parameter.
@@ -497,41 +514,53 @@ void testEditor()
         pumpUntil ([&] { return param (p, ParamID::freeze) < 0.5f; });
     }
 
-    // Eight equal knobs, and they move their parameters: six in a row along the
-    // bottom, BASS and DAMP either side of DECAY's lever.
+    // Eight knobs: MIX big in the main row, the other seven alike in one row
+    // under it, in their groups.
     int knobs = 0;
     std::set<int> sizes;
     std::set<int> rowTops;
-    for (const auto* id : { ParamID::preDelay, ParamID::lowCut, ParamID::early, ParamID::width, ParamID::mix, ParamID::output,
-                            ParamID::bass, ParamID::damp })
+    for (const auto* id : { ParamID::preDelay, ParamID::early, ParamID::width, ParamID::lowCut, ParamID::bass, ParamID::damp,
+                            ParamID::output })
         if (auto* knob = dynamic_cast<juce::Slider*> (findById (*editor, id)))
         {
             knobs += knob->getSliderStyle() == juce::Slider::RotaryVerticalDrag ? 1 : 0;
             sizes.insert (knob->getWidth());
             rowTops.insert (knob->getY());
         }
-    check (knobs == 8 && sizes.size() == 1 && rowTops.size() == 2, "there are eight knobs, all the same size, in two rows");
+    auto* mixKnob = dynamic_cast<juce::Slider*> (findById (*editor, ParamID::mix));
+    check (knobs == 7 && sizes.size() == 1 && rowTops.size() == 1, "seven smaller knobs, all the same size, in one row");
+    check (mixKnob != nullptr && ! sizes.empty() && mixKnob->getWidth() > *sizes.begin() && mixKnob->getY() < *rowTops.begin(),
+           "MIX is bigger, and above them");
 
-    // DECAY is the lever under the tank, its times marked under it, between BASS and DAMP.
-    auto* lever = dynamic_cast<DecayLever*> (findById (*editor, ParamID::decay));
-    check (lever != nullptr && lever->getSliderStyle() == juce::Slider::LinearHorizontal && lever->getWidth() == 522,
-           "DECAY is a lever across the face");
+    // The groups: SHAPE (PRE-DELAY, EARLY, WIDTH), TONE (LOW CUT, BASS, DAMP), OUTPUT (LEVEL).
     {
-        const auto* bassKnob = findById (*editor, ParamID::bass);
-        const auto* dampKnob = findById (*editor, ParamID::damp);
-        check (lever != nullptr && bassKnob != nullptr && dampKnob != nullptr
-                   && bassKnob->getRight() < lever->getX() && dampKnob->getX() > lever->getRight()
-                   && bassKnob->getBounds().getCentreY() == dampKnob->getBounds().getCentreY()
-                   && std::abs (bassKnob->getBounds().getCentreY() - lever->getBounds().getCentreY()) <= 1,
-               "BASS (the lows) on the lever's left, DAMP (the highs) on its right, level with it");
+        std::vector<int> xs;
+        for (const auto* id : { ParamID::preDelay, ParamID::early, ParamID::width, ParamID::lowCut, ParamID::bass, ParamID::damp,
+                                ParamID::output })
+            if (const auto* knob = findById (*editor, id))
+                xs.push_back (knob->getX());
+        check (xs.size() == 7 && std::is_sorted (xs.begin(), xs.end()), "the knobs run SHAPE, then TONE, then OUTPUT");
+    }
+
+    // The main row: SPACE, DECAY's lever, MIX, level with each other.
+    auto* lever = dynamic_cast<DecayLever*> (findById (*editor, ParamID::decay));
+    check (lever != nullptr && lever->getSliderStyle() == juce::Slider::LinearHorizontal && lever->getWidth() > 450,
+           "DECAY is a long lever across the face");
+    {
+        const auto* spaceKey = findById (*editor, ParamID::space);
+        check (lever != nullptr && spaceKey != nullptr && mixKnob != nullptr
+                   && spaceKey->getRight() < lever->getX() && mixKnob->getX() > lever->getRight()
+                   && std::abs (spaceKey->getBounds().getCentreY() - mixKnob->getBounds().getCentreY()) <= 1,
+               "SPACE on the lever's left and MIX on its right, level with each other");
     }
     if (lever != nullptr)
     {
         lever->setValue (6.0, juce::sendNotificationSync);
         check (approx (param (p, ParamID::decay), 6.0f, 0.01f), "moving it sets DECAY");
-        check (approx (lever->markX (0.2f), 9.0f, 0.5f) && approx (lever->markX (20.0f), 513.0f, 0.5f),
+        const float width = (float) lever->getWidth();
+        check (approx (lever->markX (0.2f), 9.0f, 0.5f) && approx (lever->markX (20.0f), width - 9.0f, 0.5f),
                "its cap travels the whole groove, less half the cap at each end");
-        check (approx (lever->markX (2.0f), 9.0f + 504.0f * 0.5f, 1.0f), "2 s is halfway, as DECAY's knob had it");
+        check (approx (lever->markX (2.0f), 9.0f + (width - 18.0f) * 0.5f, 1.0f), "2 s is halfway, as DECAY's knob had it");
         const float y = (float) lever->getHeight() - 6.0f;
         check (lever->markAt ({ lever->markX (5.0f) + 10.0f, y }) == 5.0f && lever->markAt ({ lever->markX (0.5f), y }) == 0.5f,
                "a click on a time's label picks it");
@@ -566,13 +595,13 @@ void testLevelStripAndMeter()
     LevelStrip strip;
     strip.setSize (308, 40);
     const auto dark = render (strip);
-    strip.setLevels (0.5f, 0.3f, 0.4f);
+    strip.setLevels (0.5f, 0.4f);
     check (pixelsChanged (dark, render (strip)) > 20, "the LEDs light with the levels");
 
     strip.setStacked (true);
     strip.setSize ((int) LevelStrip::stackedWidth, (int) LevelStrip::stackedHeight);
     const auto stackedLit = render (strip);
-    strip.setLevels (0.0f, 0.0f, 0.0f);
+    strip.setLevels (0.0f, 0.0f);
     check (pixelsChanged (render (strip), stackedLit) > 10, "and stacked, one above another");
 
     // The tank, live: driven by the processor's real callback, with the clock in our hands.
@@ -766,6 +795,18 @@ void testPresetWindow()
     window->step (1);
     window->step (-1);
     check (p.getPresets().getCurrentName() == first, "and steps back and forth through them");
+
+    // A changed preset says so, with a *; FREEZE doesn't count, and putting it back clears it.
+    check (! p.getPresets().isModified() && ! window->getLabel().endsWith ("*"), "a preset as loaded has no *");
+    const float mixWas = param (p, ParamID::mix);
+    setParam (p, ParamID::mix, mixWas < 0.5f ? 0.9f : 0.1f);
+    window->refresh();
+    check (p.getPresets().isModified() && window->getLabel() == first.toUpperCase() + " *", "moving a knob adds a * to its name");
+    setParam (p, ParamID::mix, mixWas);
+    setParam (p, ParamID::freeze, 1.0f);
+    window->refresh();
+    check (! p.getPresets().isModified() && window->getLabel() == first.toUpperCase(), "putting it back (FREEZE aside) clears it");
+    setParam (p, ParamID::freeze, 0.0f);
 
     auto& panel = window->openPanel();
     check (panel.isVisible() && editor->getIndexOfChildComponent (&panel) >= 0, "the name opens the presets panel over the face");

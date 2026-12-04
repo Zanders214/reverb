@@ -61,17 +61,17 @@ be automated without clicks or tails cut dead.
 | Control       | What it does |
 |---------------|--------------|
 | **DECAY**     | The lever: the time the tail's mids take to fall by 60 dB (RT60), 0.2 to 20 s. 2 s sits at the middle; click a time under it to jump there. |
-| **BASS**      | Left of the lever: how long the lows (below the space's crossover, 250 to 500 Hz) ring, as a multiple of DECAY, 0.25 to 4 x. Above 1 x a warmer, bigger room; below, a tighter one. |
-| **ROOM / HALL / PLATE / CHAMBER** | The space (see above). The lit lamp is the one in use. |
+| **BASS**      | In TONE: how long the lows (below the space's crossover, 250 to 500 Hz) ring, as a multiple of DECAY, 0.25 to 4 x. Above 1 x a warmer, bigger room; below, a tighter one. |
+| **SPACE**     | The key left of the DECAY lever names the space in use (see above). Click for the next (ROOM, HALL, PLATE, CHAMBER, round again), shift-click for the one before, right-click to pick from all four. |
 | **FREEZE**    | Over the meters. Lit: the tank's input closes and it stops losing anything, so the tail holds as it is, forever. Letting go, it dies away again over DECAY. |
 | **PRE-DELAY** | How long after the sound the reverb starts, 0 to 250 ms. A gap keeps the sound clear of its tail. |
 | **WIDTH**     | How wide the reverb is: 0% mono, 100% fully stereo. |
 | **LOW CUT**   | Keeps the lows out of the reverb (12 dB an octave), 20 Hz to 1 kHz, so it doesn't muddy the mix. |
-| **DAMP**      | Right of the lever: where the tail's decay time has halved, 1 to 20 kHz, the highs above it dying faster still. Lower is darker, like a softer room. |
+| **DAMP**      | In TONE: where the tail's decay time has halved, 1 to 20 kHz, the highs above it dying faster still. Lower is darker, like a softer room. |
 | **EARLY**     | The early reflections' level: 50% is the space's own balance with its tail, 0% the tail alone, 100% twice as loud. PLATE has none (unless an IR is loaded). |
 | **IR**        | The header key: load an impulse response (WAV, AIFF or FLAC) and its first 100 ms, from where it starts and fading out over the last 30, take over from the space's early reflections (convolved, with no latency); the tank carries the tail on, so DECAY, BASS and DAMP still shape it. Lit while one is loaded; the menu goes back to the space's own. It is kept with the project and with presets, by its file. |
 | **MIX**       | How much reverb. The dry sound stays at full level up to 50% and the reverb is at full level from 50%, so the middle of the travel is both. |
-| **OUTPUT**    | The level out, -24 to +12 dB. |
+| **LEVEL**     | In OUTPUT: the level out (the OUTPUT parameter), -24 to +12 dB. |
 | **Presets**   | The window in the header: the preset in use, arrows to step through them, and the presets panel (see below). |
 | **Theme**     | The header's right end: Auto (follow the computer), Light or Dark, shared by every Zanders plug-in. |
 
@@ -79,8 +79,8 @@ Double-click any control to return it to its default.
 
 ### Meters
 
-- **IN / TAIL / OUT**: the peak levels of the input (green), of the reverb itself,
-  before MIX (red), and of the output (blue).
+- **IN / OUT**: the peak levels of the input (green) and of the output (blue). The
+  reverb's own level shows in the tank, which glows and shakes with it.
 - **DECAY**: the tail's envelope, as an LED meter. Each of the 30 columns is a moment
   after a sound, from 0 (left) to the meter's window (right, a round length that holds
   the whole tail). The columns sit at the floor through PRE-DELAY, then fall 60 dB
@@ -91,7 +91,8 @@ Double-click any control to return it to its default.
 
 ## Presets
 
-The preset window in the header shows the preset in use. Its arrows load the previous
+The preset window in the header shows the preset in use, with a `*` after its name
+once the sound has been changed from it (FREEZE aside). Its arrows load the previous
 and next preset in the folder; a click on the name opens the **presets panel**: click
 a preset to load it and keep listening, double-click to load it and close the panel.
 Its keys: **SAVE AS**, **UPDATE**, **DELETE** (asks first), **IMPORT**, **EXPORT** and
@@ -244,10 +245,11 @@ Source/
   TailScope.h                lock-free hand-off of the reverb's sound from the audio thread to the editor
   TailAnalyser.h             the plate's FFT and bands (editor thread)
   PresetManager.{h,cpp}      presets: the sound as a .reverb file, saved, loaded, exported, imported
-  PluginEditor.{h,cpp}       the faceplate: the IR key, the tank, BASS / DECAY lever / DAMP, space keys, six knobs, FREEZE, meters
-  LevelStrip.h               the IN / TAIL / OUT meters
+  PluginEditor.{h,cpp}       the faceplate: the IR key, the tank, BASS / DECAY lever / DAMP, the SPACE key, six knobs, FREEZE, meters
+  LevelStrip.h               the IN / OUT meters
   TankDisplay.h              the open tank: a plate on springs that rings with the reverb, and its damper
   DecayLever.h               DECAY as a long lever, its times marked under it
+  SpaceKey.h                 the SPACE key: one key naming the space, clicked round them, or right-clicked for all four
   PresetButton.h             the preset window (arrows, name) and the save / delete prompts
   PresetPanel.h              the presets panel: the list and its keys
   ReverbTheme.h              what each design-system colour means here, fonts, value formatting
@@ -275,11 +277,12 @@ the driver in its middle lights with the input and the L and R pickups with the
 output; and the 24 red LEDs over it show what it's ringing with, 20 Hz to 20 kHz.
 The audio thread hands its sound over through a lock-free ring (`TailScope`), and the
 FFT runs on the editor's thread (`TailAnalyser`). The damper slides over the plate as
-DECAY comes down (FREEZE pulls it off), and DECAY itself is the long lever under the
-tank, with its times marked: click one to jump to it. BASS sits on its left and DAMP
-on its right, the lows' and highs' share of the decay. Then the four SPACE keys, six
-equal knurled knobs with spun-metal caps (PRE-DELAY, LOW CUT, EARLY, WIDTH, MIX,
-OUTPUT), and FREEZE over the IN, TAIL and OUT meters. The face is authored at
+DECAY comes down (FREEZE pulls it off). Under the tank, the main row holds the three
+settings reached for first: the SPACE key, DECAY as a long lever with its times
+marked (click one to jump to it), and MIX as a big knurled knob. Under an engraved
+line, the rest are smaller knobs in three named groups: SHAPE (PRE-DELAY, EARLY,
+WIDTH), TONE (LOW CUT, BASS, DAMP) and OUTPUT (LEVEL, and FREEZE over the IN and OUT
+meters). The face is authored at
 820 x 575 and scales proportionally from 1x to 2x. The damper's travel, the marks and
 the plate's bands come from `ReverbVisualModel`, which is unit-tested.
 

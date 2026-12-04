@@ -58,6 +58,13 @@ public:
     /** Whether the current preset is a file in the folder, to update or delete. */
     bool currentIsSaved() const;
 
+    /** Whether the sound has been changed since the current preset was saved or
+        loaded: any setting moved off the preset's, or another impulse response.
+        FREEZE doesn't count, being something you play rather than part of the
+        sound. False with no saved preset in use. Cheap enough for a timer: the
+        preset's file is read again only when it changes. */
+    bool isModified() const;
+
     /** Saves the sound over the current preset, keeping its name. */
     juce::String update();
 
@@ -105,6 +112,15 @@ private:
 
     ReverbAudioProcessor& processor;
     juce::File             presetFolder { defaultFolder() };
+
+    // The current preset as last read, for isModified().
+    struct Read
+    {
+        juce::File      file;
+        juce::Time      modified;
+        juce::ValueTree preset;
+    };
+    mutable Read lastRead;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetManager)
 };

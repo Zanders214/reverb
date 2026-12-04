@@ -3,6 +3,9 @@
 #include <algorithm>
 
 #include "PluginProcessor.h"
+#include "ParamIDs.h"
+
+#include <cmath>
 
 const juce::Identifier PresetManager::presetTag { "REVERB_PRESET" };
 
@@ -118,6 +121,38 @@ bool PresetManager::currentIsSaved() const
 {
     const auto name = getCurrentName();
     return name.isNotEmpty() && fileFor (name).existsAsFile();
+}
+
+bool PresetManager::isModified() const
+{
+    const auto name = getCurrentName();
+    if (name.isEmpty())
+        return false;
+    const auto file = fileFor (name);
+    if (! file.existsAsFile())
+        return false;
+
+    if (const auto modified = file.getLastModificationTime(); file != lastRead.file || modified != lastRead.modified)
+        lastRead = { file, modified, read (file) };
+    const auto& preset = lastRead.preset;
+    if (! preset.hasType (presetTag))
+        return false;
+
+    for (const auto* p : processor.getParameters())
+    {
+        const auto* withId = dynamic_cast<const juce::RangedAudioParameter*> (p);
+        if (withId == nullptr || withId->getParameterID() == ParamID::freeze)
+            continue;
+        const auto saved = preset.getChildWithProperty ("id", withId->getParameterID());
+        const float wanted = saved.isValid() ? withId->convertTo0to1 ((float) saved.getProperty ("value"))
+                                             : withId->getDefaultValue();
+        if (std::abs (withId->getValue() - wanted) > 1.0e-4f)
+            return true;
+    }
+
+    const auto response = processor.getEarlyResponse();
+    return preset.getProperty (ReverbAudioProcessor::earlyResponseKey).toString()
+        != (response == juce::File() ? juce::String() : response.getFullPathName());
 }
 
 juce::String PresetManager::update()
